@@ -122,8 +122,9 @@ h2.h{font-family:var(--f-display);font-size:1.05rem;font-weight:600;margin:0}
 
 /* lists / rows */
 .list{display:grid;gap:10px}
-.row-item{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
-.row-item .grow{flex:1;min-width:0}
+.row-item{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.row-item .grow{flex:1 1 7rem;min-width:0}
+.row-item>.actions:last-child{margin-inline-start:auto}
 .row-item .grow b{display:block;overflow-wrap:anywhere}
 .row-item .amt{font-family:var(--f-display);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .row-item.done{opacity:.6}
