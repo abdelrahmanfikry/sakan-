@@ -41,7 +41,7 @@ if(!configured){
   <p>الموقع محتاج يتربط بمشروع Firebase الأول.</p>
   <div class="card" style="text-align:right"><b>المطلوب:</b><ol style="margin:8px 0 0;padding-inline-start:20px;line-height:2">
   <li>اعمل مشروع مجاني على console.firebase.google.com</li><li>فعّل Authentication ← Google، وFirestore Database</li>
-  <li>انسخ إعدادات الويب في ملف <code>js/firebase-config.js</code></li><li>انسخ محتوى <code>firestore.rules</code> في Firestore ← Rules</li></ol>
+  <li>انسخ إعدادات الويب في ملف <code>firebase-config.js</code></li><li>انسخ محتوى <code>firestore.rules</code> في Firestore ← Rules</li></ol>
   <p class="sub" style="margin-top:10px">التفاصيل خطوة بخطوة في ملف README.md</p></div></div></div>`;
   throw new Error("Firebase not configured");
 }
