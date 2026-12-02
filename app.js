@@ -59,9 +59,9 @@ function auditInfo(ref){ const p=ref.path.split("/"); if(p[0]!=="houses"||!S.hid
 function beforeOf(col,id){ if(col==="house") return S.house; if(col==="users") return S.users[id]||null; const a=S[col]; return Array.isArray(a)?(a.find(x=>x.id===id)||null):null; }
 const slim=o=>{ if(!o) return null; const c={}; for(const [k,v] of Object.entries(o)){ if(["id","log","votes","seenAt"].includes(k)) continue; c[k]=v; } return JSON.parse(JSON.stringify(c)); };
 async function audit(action,info,before,after){ if(!info||!S.user||!S.house) return; try{ await fbAdd(collection(db,"houses",S.hid,"audit"),{at:iso(),uid:S.user.uid,action,col:info.col,refId:info.id,before:slim(before),after:slim(after)}); }catch(e){ console.warn("audit",e); } }
-const quiet=(info,patch)=>info&&((info.col==="users"&&Object.keys(patch||{}).every(k=>["seenAt","lastActive","notifiedAt","device"].includes(k)))||(info.col==="house"&&Object.keys(patch||{}).every(k=>["lastBackupAt","backups"].includes(k))));
-async function addDoc(colRef,data){ const r=await fbAdd(colRef,data); const p=colRef.path.split("/"); if(p[0]==="houses"&&p[1]===S.hid&&p.length===3&&!AUDIT_SKIP.has(p[2])) audit("create",{col:p[2],id:r.id},null,data); return r; }
-async function updateDoc(ref,patch){ const info=auditInfo(ref); const b=info?beforeOf(info.col,info.id):null; await fbUpd(ref,patch); if(info&&!quiet(info,patch)) audit("update",info,b,patch); }
+const quiet=(info,patch)=>info&&((info.col==="users"&&Object.keys(patch||{}).every(k=>["seenAt","lastActive","notifiedAt","device"].includes(k)||k.startsWith("push.")))||(info.col==="house"&&Object.keys(patch||{}).every(k=>["lastBackupAt","backups"].includes(k))));
+async function addDoc(colRef,data){ const r=await fbAdd(colRef,data); const p=colRef.path.split("/"); if(p[0]==="houses"&&p[1]===S.hid&&p.length===3&&!AUDIT_SKIP.has(p[2])){ audit("create",{col:p[2],id:r.id},null,data); pushHook(p[2],data,null); } return r; }
+async function updateDoc(ref,patch){ const info=auditInfo(ref); const b=info?beforeOf(info.col,info.id):null; await fbUpd(ref,patch); if(info&&!quiet(info,patch)){ audit("update",info,b,patch); pushHook(info.col,patch,b); } }
 async function deleteDoc(ref){ const info=auditInfo(ref); const b=info?beforeOf(info.col,info.id):null; await fbDel(ref); if(info) audit("delete",info,b,null); }
 async function setDoc(ref,d,o){ const info=auditInfo(ref); const b=info?beforeOf(info.col,info.id):null; await fbSet(ref,d,o); if(info) audit(b?"update":"create",info,b,d); }
 
@@ -86,6 +86,53 @@ const active = () => S.roster.filter(m=>m.active!==false);
 const mName = id => id===FUND ? "الصندوق" : (S.roster.find(m=>m.id===id)||{}).name || "عضو محذوف";
 const locked = d => (S.house?.lockedMonths||[]).includes(monthOf(d));
 const uidOf = mid => Object.keys(S.users).find(u=>S.users[u].memberId===mid) || null;
+
+/* ---------------- إشعارات حقيقية (Web Push عن طريق Worker الفطار على Cloudflare) ----------------
+   بتوصل حتى لو الموقع مقفول. اشتراك كل جهاز بيتحفظ في houses/{hid}/users/{uid}.push.{key}
+   واللي بيعمل الحدث بيبعت للـWorker اشتراكات الناس اللي يخصّهم. */
+const PUSH_URL = "https://office-breakfast-push.abdelrahme222.workers.dev";
+const VAPID_PUBLIC = "BCfpE-xr3tSJSFP0UmI6sCsWnnxZMUI6-MrEpQisx9GA65Zl5IPibUMVzWXy8sIoIa1PNSD4gbSLGodQ2P5OQrI";
+const pushOk = () => location.protocol==="https:" && "PushManager" in window && "serviceWorker" in navigator && "Notification" in window;
+const pushKey = ep => { let h=0; for(const c of ep) h=(h*31+c.charCodeAt(0))|0; return "d"+(h>>>0).toString(36); };
+const u8 = b64 => { const s=atob(b64.replace(/-/g,"+").replace(/_/g,"/")+"===".slice((b64.length+3)%4)); return Uint8Array.from(s,c=>c.charCodeAt(0)); };
+async function pushSubscribe(){
+  if(!pushOk()||Notification.permission!=="granted"||!S.user||!S.hid) return false;
+  try{ const reg=await navigator.serviceWorker.ready;
+    const sub=(await reg.pushManager.getSubscription())||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:u8(VAPID_PUBLIC)});
+    const j=sub.toJSON(), k=pushKey(j.endpoint); S.pushKey=k; S.pushErr="";
+    if(!me().push?.[k]) await updateDoc(H("users",S.user.uid),{["push."+k]:{endpoint:j.endpoint,keys:j.keys,at:Date.now()}});
+    return true;
+  }catch(e){ console.warn("push subscribe",e); S.pushErr=(e&&(e.name+": "+e.message))||"unknown"; return false; }
+}
+const subsOf = uid => Object.values(S.users[uid]?.push||{}).filter(v=>v?.endpoint&&v.keys).map(v=>({endpoint:v.endpoint,keys:v.keys}));
+async function pushSend(uids,title,body,go){
+  const subs=[...new Set(uids)].filter(u=>u&&(u!==S.user?.uid||go==="__self")).flatMap(subsOf);
+  if(!subs.length) return {sent:0,none:true};
+  try{ const tok=await auth.currentUser?.getIdToken().catch(()=>"");
+    const r=await fetch(PUSH_URL,{method:"POST",headers:{"Content-Type":"application/json",...(tok?{Authorization:"Bearer "+tok}:{})},body:JSON.stringify({subs,title,body,hash:"#go="+(go==="__self"?"notifs":go)})});
+    const j=await r.json(); if(j?.dead?.length) cleanDead(j.dead); return j;
+  }catch(e){ console.warn("push send",e); return {error:String(e)}; }
+}
+function cleanDead(dead){ const ds=new Set(dead);
+  for(const [uid,u] of Object.entries(S.users)){ if(uid!==S.user?.uid&&!isAdmin()) continue; const upd={};
+    for(const [k,v] of Object.entries(u.push||{})) if(v?.endpoint&&ds.has(v.endpoint)) upd["push."+k]=deleteField();
+    if(Object.keys(upd).length) fbUpd(H("users",uid),upd).catch(()=>{}); } }
+// الأحداث: مصروف جديد · تحويل مستني تأكيدك · تحويلك اتأكد (التذكير بالتسوية من زرار في كارت التسوية)
+function pushHook(col,d,before){
+  if(!F("notifications")||!S.user) return;
+  const title=S.house?.name||"سكن";
+  try{
+    if(col==="expenses"&&!before){
+      const sh=C.shares(d,S.roster); const byUid={};
+      for(const [mid,v] of Object.entries(sh)){ const u=uidOf(mid); if(u&&v>0.004&&u!==S.user.uid) byUid[u]=v; }
+      for(const [u,v] of Object.entries(byUid)) pushSend([u],`🧾 ${title}`,`${mName(d.paidBy)} دفع «${d.title}» ${money(d.amount)} — نصيبك ${money(v)}`,"expenses");
+    }
+    if(col==="payments"&&!before&&d.status==="pending")
+      pushSend([uidOf(d.to)],`💸 تحويل مستني تأكيدك`,`${mName(d.from)} بيقول إنه حوّلك ${money(d.amount)} — أكّد لو وصل`,"payments");
+    if(col==="payments"&&before&&before.status==="pending"&&d.status==="confirmed")
+      pushSend([uidOf(before.from)],`✅ تحويلك اتأكد`,`${mName(before.to)} أكّد إن ${money(before.amount)} وصلته`,"payments");
+  }catch(e){ console.warn("pushHook",e); }
+}
 const data = () => ({roster:S.roster, expenses:S.expenses, payments:S.payments, fund:F("fund")?S.fund:[]});
 function payInfo(mid){ const m=S.roster.find(x=>x.id===mid)||{}; const u=S.users[uidOf(mid)]||{};
   return { instapay:safeUrl(u.instapay||m.instapay), ipa:(u.ipa||m.ipa||"").trim(), wallet:(u.wallet||m.wallet||"").trim(), phone:(u.phone||m.phone||"").trim() }; }
@@ -265,6 +312,7 @@ function settleCard(p){
     ${payer||isAdmin()?payBtn:""}
     ${canRec?`<button class="btn sm primary" data-act="quickpay" data-from="${p.from}" data-to="${p.to}" data-amt="${p.amount}">${icon("check")} ${payer?"دفعت":"اتدفعت"}</button>`:""}
     ${collectBtn}
+    ${!payer&&(recv||isAdmin())&&F("notifications")&&subsOf(uidOf(p.from)).length?`<button class="btn sm" data-act="pushRemind" data-from="${p.from}" data-to="${p.to}" data-amt="${r2(p.amount)}">${icon("bell")} ذكّره بإشعار</button>`:""}
     ${F("whatsapp")&&!payer?`<a class="btn sm" href="https://wa.me/${waPhone(from.phone)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener noreferrer">${icon("wa")} ذكّره</a>`:""}
    </div>${ip&&payer&&!info.instapay&&!info.ipa&&!info.wallet?`<div class="tiny">${esc(mName(p.to))} لسه ما حطّش بيانات الدفع.</div>`:""}</div>`;
 }
@@ -749,6 +797,7 @@ function notifs(head){
   const perm=("Notification" in window)?Notification.permission:"unsupported";
   return head("الإشعارات","كل جديد يخصك")+
   `${perm!=="granted"&&perm!=="unsupported"?`<section class="card"><div class="card-head"><h2 class="h">${icon("bell")} إشعارات الجهاز</h2></div><p class="sub" style="margin:0 0 12px">فعّلها علشان يطلعلك تنبيه على الموبايل أو الكمبيوتر بالجديد. التنبيه بيوصل طول ما الموقع أو التطبيق مفتوح ولو في الخلفية.</p><button class="btn primary" data-act="enableNotif">${icon("bell")} فعّل الإشعارات</button>${perm==="denied"?`<div class="notice" style="margin-top:10px">الإشعارات مقفولة من إعدادات المتصفح للموقع ده — افتحها من أيقونة القفل جنب العنوان.</div>`:""}</section>`:""}
+  ${perm==="granted"&&pushOk()?`<section class="card"><div class="card-head"><h2 class="h">${icon("bell")} إشعارات الجهاز</h2><button class="btn sm" data-act="pushTest">جرّب على جهازي</button></div><p class="sub" style="margin:0">${S.pushKey&&me().push?.[S.pushKey]?"✅ الجهاز ده مسجّل — الإشعارات هتوصلك حتى والموقع مقفول.":S.pushErr?`⚠️ الجهاز ماتسجلش: <span dir="ltr">${esc(S.pushErr)}</span>`:"⏳ بيسجّل الجهاز…"} على الآيفون لازم الموقع يكون متسطّب على الشاشة الرئيسية.</p></section>`:""}
   <section class="card">${ev.length?`<div class="list">${ev.map(e=>{ const n=e.at>seen; return `<button class="row-item" data-go="${e.go}" style="text-align:right;cursor:pointer;width:100%${n?";border-color:var(--accent)":""}"><div class="ic-round ${n?"acc":""}">${icon(e.ic)}</div><div class="grow"><b>${esc(e.t)}</b><div class="tiny">${esc(fmtDT(e.at))}</div></div>${n?'<span class="chip acc">جديد</span>':""}</button>`; }).join("")}</div>`:emptyBox("bell","مفيش إشعارات","أي حاجة جديدة تخصك هتظهر هنا.")}</section>`;
 }
 function sysNotify(){
@@ -757,7 +806,7 @@ function sysNotify(){
   if(!last){ store.set(key,iso()); updateDoc(H("users",S.user.uid),{notifiedAt:iso()}).catch(()=>{}); return; }
   const fresh=ev.filter(e=>e.at>last).slice(0,5); if(!fresh.length) return;
   store.set(key,fresh[0].at); updateDoc(H("users",S.user.uid),{notifiedAt:fresh[0].at}).catch(()=>{});
-  if(!document.hidden) return;
+  if(!document.hidden||S.pushKey) return;
   const title=S.house?.name||"سكن";
   fresh.forEach(e=>{ const opt={body:e.t,icon:"icon-192.png",badge:"icon-192.png",tag:"sakan-"+e.at,lang:"ar",dir:"rtl"};
     const fallback=()=>{ try{ new Notification(title,opt); }catch(_){} };
@@ -770,7 +819,7 @@ function autoRecurring(){
     setDoc(H("expenses",id),{title:r.title,amount:r2(r.amount),category:r.category,paidBy:r.paidBy,date,month:m,split:{mode:r.mode,members:active().map(x=>x.id)},note:"بند شهري ثابت — اتضاف تلقائيًا",recurring:true,receiptId:null,createdBy:S.user.uid,createdAt:iso()})
       .then(()=>toast(`اتضاف «${r.title}» تلقائيًا`)).catch(e=>console.warn(e)); }
 }
-function afterData(){ if(!S.user||!S.hid||!S.house) return; if(!["house","users","roster","expenses","payments"].every(k=>S.loaded[k])) return; autoRecurring(); sysNotify(); touchActive(); syncClaims();
+function afterData(){ if(!S.user||!S.hid||!S.house) return; if(!["house","users","roster","expenses","payments"].every(k=>S.loaded[k])) return; autoRecurring(); if(!S.pushTried&&pushOk()&&Notification.permission==="granted"){ S.pushTried=true; pushSubscribe().then(()=>{ if(S.view==="notifs") render(); }); } sysNotify(); touchActive(); syncClaims();
   if(pendingFast&&!document.querySelector("#modalRoot .overlay")){ const p=pendingFast; pendingFast=null; fastExp(p.text); } autoBackup(false); }
 /* ربط الحساب باسم ساكن — الاسم بيتحجز في claims في نفس العملية (القواعد بتمنع الانتحال) */
 const claimOf = mid => (S.claims||[]).find(c=>c.id===mid);
@@ -1276,7 +1325,9 @@ function handle(a,b={dataset:{}}){
           toast(ok?"اتسجّلت":`اتسجّلت — مستنية ${mName(v.to)} يأكد`); }); }
     case "confirmLoan": return run(()=>updateDoc(H("loans",id),{status:"confirmed",confirmedAt:iso(),confirmedBy:S.user.uid}),"اتأكدت");
     case "delLoan": return confirmBox("حذف السلفة؟","احذف",()=>run(()=>deleteDoc(H("loans",id)),"اتحذفت"));
-    case "enableNotif": { if(!("Notification" in window)) return toast("المتصفح ده مش بيدعم الإشعارات"); return Notification.requestPermission().then(p=>{ if(p==="granted"){ store.set("sakan-notified-"+S.hid,iso()); toast("الإشعارات اتفعّلت"); } else toast("الإشعارات ما اتفعّلتش"); render(); }); }
+    case "enableNotif": { if(!("Notification" in window)) return toast("المتصفح ده مش بيدعم الإشعارات"); return Notification.requestPermission().then(async p=>{ if(p==="granted"){ store.set("sakan-notified-"+S.hid,iso()); await pushSubscribe(); toast("الإشعارات اتفعّلت"); } else toast("الإشعارات ما اتفعّلتش"); render(); }); }
+    case "pushRemind": { const u=uidOf(b.dataset.from); b.disabled=true; return pushSend([u],`⏰ تذكير بالتسوية`,`عليك ${money(+b.dataset.amt)} لـ ${mName(b.dataset.to)} من حسابات ${S.house?.name||"السكن"}`,"payments").then(j=>toast(j?.sent?"اتبعتله إشعار":j?.error?"الإشعار ما اتبعتش":"مالوش جهاز مسجّل")); }
+    case "pushTest": { b.disabled=true; return pushSend([S.user.uid],"🔔 تجربة","لو شايف الرسالة دي يبقى الإشعارات شغّالة على الجهاز ده","__self").then(j=>{ toast(j?.sent?"اتبعت — استنى الإشعار":"ما اتبعتش"); b.disabled=false; }); }
     case "report": return printReport(b.dataset.m);
     case "closeMonth": { const m=b.dataset.m; return confirmBox(`تقفل حساب ${monthName(m)}؟`,"اقفل الشهر",()=>run(async()=>{ await autoBackup(true); await setDoc(H("closings",m),{month:m,...monthSnapshot(m),closedAt:iso(),closedBy:S.user.uid}); const st=new Set(S.house.lockedMonths||[]); st.add(m); await updateDoc(doc(db,"houses",S.hid),{lockedMonths:[...st]}); },"الشهر اتقفل"),"الأعضاء مش هيقدروا يضيفوا أو يعدّلوا فيه. تقدر تفتحه تاني."); }
     case "reopenMonth": { const m=b.dataset.m; return confirmBox(`تفتح حساب ${monthName(m)} تاني؟`,"افتح",()=>run(async()=>{ await deleteDoc(H("closings",m)); const st=new Set(S.house.lockedMonths||[]); st.delete(m); await updateDoc(doc(db,"houses",S.hid),{lockedMonths:[...st]}); },"الشهر اتفتح"),"الأعضاء هيقدروا يعدّلوا فيه تاني."); }
@@ -1298,5 +1349,7 @@ function exportCsv(){ const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
 function backup(){ download(`sakan-backup-${today()}.json`,JSON.stringify(backupData(),null,2),"application/json"); }
 
 /* ---------------- PWA ---------------- */
-if("serviceWorker" in navigator && location.protocol==="https:") navigator.serviceWorker.register("./sw.js").catch(()=>{});
+if("serviceWorker" in navigator && location.protocol==="https:"){ navigator.serviceWorker.register("./sw.js").catch(()=>{});
+  navigator.serviceWorker.addEventListener("message",e=>{ const v=e.data?.go; if(v&&S.user&&S.hid) go(v); }); }
+{ const m=/^#go=([a-z]+)$/.exec(location.hash); if(m){ S.view=m[1]; history.replaceState(null,"",location.pathname+location.search); } }
 window.addEventListener("hashchange",()=>{ const c=joinCodeFromHash(); if(c&&S.user){ history.replaceState(null,"",location.pathname); joinFlow(c); } });
