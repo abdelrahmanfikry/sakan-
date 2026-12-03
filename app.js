@@ -326,6 +326,34 @@ function expRows(list,compact){
 }
 
 /* ---------------- views ---------------- */
+/* ---------------- تثبيت التطبيق على الشاشة الرئيسية ----------------
+   أندرويد/كروم: بنمسك حدث beforeinstallprompt ونعرض زرار «ثبّت» يفتح نافذة التثبيت.
+   آيفون/سفاري: مفيش تثبيت تلقائي — الزرار بيفتح خطوات «مشاركة ← إضافة إلى الشاشة الرئيسية». */
+let installEvt=null;
+const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone===true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+const canInstall = () => !isStandalone() && (!!installEvt || isIOS());
+window.addEventListener("beforeinstallprompt",e=>{ e.preventDefault(); installEvt=e; if(S.user&&S.hid) render(); });
+window.addEventListener("appinstalled",()=>{ installEvt=null; store.set("sakan-install-hide","1"); toast("اتثبّت التطبيق ✅"); render(); });
+function installCard(){
+  if(!canInstall()||store.get("sakan-install-hide")==="1") return "";
+  return `<section class="card install-card"><div class="card-head"><h2 class="h">${icon("download")} ثبّت «سكن» على موبايلك</h2></div>
+   <p class="sub" style="margin:0 0 12px">يفتح كتطبيق من الشاشة الرئيسية، من غير شريط المتصفح${isIOS()?"، والإشعارات على الآيفون مش بتشتغل غير كده":""}.</p>
+   <div class="actions"><button class="btn primary" data-act="installApp">${icon("download")} ثبّت التطبيق</button><button class="btn ghost" data-act="installHide">مش دلوقتي</button></div></section>`;
+}
+function installApp(){
+  if(installEvt){ const e=installEvt; installEvt=null; e.prompt(); return e.userChoice.then(r=>{ if(r.outcome==="accepted") store.set("sakan-install-hide","1"); render(); }).catch(()=>{}); }
+  if(isIOS()) return modal(`<h3>ثبّت «سكن» على الآيفون<button class="btn icon ghost" data-close aria-label="قفل">✕</button></h3>
+   <ol class="install-steps"><li>افتح الموقع من <b>Safari</b> (مش من جوه واتساب أو أي أبلكيشن تاني).</li>
+   <li>دوس على زرار <b>المشاركة</b> <span class="ios-share" aria-hidden="true">⬆︎</span> تحت في نص الشاشة.</li>
+   <li>انزل واختار <b>«إضافة إلى الشاشة الرئيسية»</b> (Add to Home Screen).</li>
+   <li>دوس <b>«إضافة»</b> فوق على اليمين — هتلاقي أيقونة «سكن» على الشاشة.</li></ol>
+   <p class="tiny">بعد كده افتح «سكن» من الأيقونة دي، وفعّل الإشعارات من جوه.</p>
+   <div class="actions"><button class="btn primary" data-close>تمام</button></div>`);
+  return modal(`<h3>ثبّت «سكن»<button class="btn icon ghost" data-close aria-label="قفل">✕</button></h3>
+   <ol class="install-steps"><li>افتح الموقع من <b>Chrome</b>.</li><li>دوس على النقط التلاتة ⋮ فوق.</li><li>اختار <b>«تثبيت التطبيق»</b> أو <b>«إضافة إلى الشاشة الرئيسية»</b>.</li></ol>
+   <div class="actions"><button class="btn primary" data-close>تمام</button></div>`);
+}
 function home(head){
   if(!S.roster.length) return head(`أهلًا ${esc((S.user.displayName||"").split(" ")[0])}`)+onboarding();
   const m=monthOf(today()), bAll=C.balances(data(),""), mine=myMember();
@@ -346,7 +374,7 @@ function home(head){
   const fundBal = F("fund") ? -(bAll[FUND]?.net||0) : null;
   const heroVal = mine ? Math.abs(myNet) : totM;
   const heroLbl = mine ? (myNet>0.009?"ليك عند السكن":myNet<-0.009?"عليك للسكن":"حسابك متصفّي") : `مصاريف ${monthName(m)}`;
-  return `${linkBanner()}
+  return `${installCard()}${linkBanner()}
   <section class="hero"><div class="l">${heroLbl}</div><div class="big num">${money(heroVal)}</div>
     <div class="row"><span class="pill">مصاريف ${esc(monthName(m))} ${money(totM)}</span>${fundBal!==null?`<span class="pill">الصندوق ${money(fundBal)}</span>`:""}${openPolls?`<span class="pill">${openPolls} تصويت مستني صوتك</span>`:""}</div>
     <div class="row">${canAddExp()?`<button class="btn" data-act="addExp">${icon("plus")} مصروف</button>`:""}${mine&&F("statement")?`<button class="btn ghost" data-act="statement" data-id="${mine}">${icon("receipt")} كشف حسابي</button>`:""}</div></section>
@@ -797,6 +825,7 @@ function notifs(head){
   const perm=("Notification" in window)?Notification.permission:"unsupported";
   return head("الإشعارات","كل جديد يخصك")+
   `${perm!=="granted"&&perm!=="unsupported"?`<section class="card"><div class="card-head"><h2 class="h">${icon("bell")} إشعارات الجهاز</h2></div><p class="sub" style="margin:0 0 12px">فعّلها علشان يطلعلك تنبيه على الموبايل أو الكمبيوتر بالجديد. التنبيه بيوصل طول ما الموقع أو التطبيق مفتوح ولو في الخلفية.</p><button class="btn primary" data-act="enableNotif">${icon("bell")} فعّل الإشعارات</button>${perm==="denied"?`<div class="notice" style="margin-top:10px">الإشعارات مقفولة من إعدادات المتصفح للموقع ده — افتحها من أيقونة القفل جنب العنوان.</div>`:""}</section>`:""}
+  ${canInstall()?`<section class="card"><div class="card-head"><h2 class="h">${icon("download")} التطبيق</h2><button class="btn sm primary" data-act="installApp">ثبّت على الموبايل</button></div><p class="sub" style="margin:0">ثبّت «سكن» كتطبيق على الشاشة الرئيسية.</p></section>`:""}
   ${perm==="granted"&&pushOk()?`<section class="card"><div class="card-head"><h2 class="h">${icon("bell")} إشعارات الجهاز</h2><button class="btn sm" data-act="pushTest">جرّب على جهازي</button></div><p class="sub" style="margin:0">${S.pushKey&&me().push?.[S.pushKey]?"✅ الجهاز ده مسجّل — الإشعارات هتوصلك حتى والموقع مقفول.":S.pushErr?`⚠️ الجهاز ماتسجلش: <span dir="ltr">${esc(S.pushErr)}</span>`:"⏳ بيسجّل الجهاز…"} على الآيفون لازم الموقع يكون متسطّب على الشاشة الرئيسية.</p></section>`:""}
   <section class="card">${ev.length?`<div class="list">${ev.map(e=>{ const n=e.at>seen; return `<button class="row-item" data-go="${e.go}" style="text-align:right;cursor:pointer;width:100%${n?";border-color:var(--accent)":""}"><div class="ic-round ${n?"acc":""}">${icon(e.ic)}</div><div class="grow"><b>${esc(e.t)}</b><div class="tiny">${esc(fmtDT(e.at))}</div></div>${n?'<span class="chip acc">جديد</span>':""}</button>`; }).join("")}</div>`:emptyBox("bell","مفيش إشعارات","أي حاجة جديدة تخصك هتظهر هنا.")}</section>`;
 }
@@ -1325,6 +1354,8 @@ function handle(a,b={dataset:{}}){
           toast(ok?"اتسجّلت":`اتسجّلت — مستنية ${mName(v.to)} يأكد`); }); }
     case "confirmLoan": return run(()=>updateDoc(H("loans",id),{status:"confirmed",confirmedAt:iso(),confirmedBy:S.user.uid}),"اتأكدت");
     case "delLoan": return confirmBox("حذف السلفة؟","احذف",()=>run(()=>deleteDoc(H("loans",id)),"اتحذفت"));
+    case "installApp": return installApp();
+    case "installHide": { store.set("sakan-install-hide","1"); return render(); }
     case "enableNotif": { if(!("Notification" in window)) return toast("المتصفح ده مش بيدعم الإشعارات"); return Notification.requestPermission().then(async p=>{ if(p==="granted"){ store.set("sakan-notified-"+S.hid,iso()); await pushSubscribe(); toast("الإشعارات اتفعّلت"); } else toast("الإشعارات ما اتفعّلتش"); render(); }); }
     case "pushRemind": { const u=uidOf(b.dataset.from); b.disabled=true; return pushSend([u],`⏰ تذكير بالتسوية`,`عليك ${money(+b.dataset.amt)} لـ ${mName(b.dataset.to)} من حسابات ${S.house?.name||"السكن"}`,"payments").then(j=>toast(j?.sent?"اتبعتله إشعار":j?.error?"الإشعار ما اتبعتش":"مالوش جهاز مسجّل")); }
     case "pushTest": { b.disabled=true; return pushSend([S.user.uid],"🔔 تجربة","لو شايف الرسالة دي يبقى الإشعارات شغّالة على الجهاز ده","__self").then(j=>{ toast(j?.sent?"اتبعت — استنى الإشعار":"ما اتبعتش"); b.disabled=false; }); }

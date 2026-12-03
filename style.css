@@ -278,3 +278,6 @@ code{font-family:ui-monospace,SFMono-Regular,monospace;background:var(--surface2
   .rep tr{page-break-inside:avoid}
   @page{margin:14mm}
 }
+
+.install-steps{margin:0 0 12px;padding-inline-start:20px;display:grid;gap:8px;line-height:1.7}
+.ios-share{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--accent-soft);color:var(--accent);font-size:13px;vertical-align:middle}
