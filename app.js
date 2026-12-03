@@ -127,6 +127,11 @@ function pushHook(col,d,before){
       for(const [mid,v] of Object.entries(sh)){ const u=uidOf(mid); if(u&&v>0.004&&u!==S.user.uid) byUid[u]=v; }
       for(const [u,v] of Object.entries(byUid)) pushSend([u],`🧾 ${title}`,`${mName(d.paidBy)} دفع «${d.title}» ${money(d.amount)} — نصيبك ${money(v)}`,"expenses");
     }
+    // تحويل اتسجّل مؤكَّد على طول (لما «تأكيد الدفعة» مقفول أو المدير هو اللي سجّله): نبلّغ الطرفين ماعدا اللي سجّله
+    if(col==="payments"&&!before&&d.status==="confirmed"){
+      pushSend([uidOf(d.to)],`💸 وصلك تحويل`,`${mName(d.from)} حوّلك ${money(d.amount)} — اتسجّل في الحسابات`,"payments");
+      pushSend([uidOf(d.from)],`✅ تحويلك اتسجّل`,`اتسجّل إنك حوّلت ${money(d.amount)} لـ ${mName(d.to)}`,"payments");
+    }
     if(col==="payments"&&!before&&d.status==="pending")
       pushSend([uidOf(d.to)],`💸 تحويل مستني تأكيدك`,`${mName(d.from)} بيقول إنه حوّلك ${money(d.amount)} — أكّد لو وصل`,"payments");
     if(col==="payments"&&before&&before.status==="pending"&&d.status==="confirmed")
