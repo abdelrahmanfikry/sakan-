@@ -284,3 +284,14 @@ code{font-family:ui-monospace,SFMono-Regular,monospace;background:var(--surface2
 
 #eMic.rec-on{background:#e5484d;color:#fff;animation:recPulse 1s ease-in-out infinite}
 @keyframes recPulse{50%{box-shadow:0 0 0 6px rgba(229,72,77,.25)}}
+
+/* شريط التحديث: فوق شريط التنقل اللي تحت على طول، والمحتوى والزرار العايم بيطلعوا لفوق بقدّه — مايغطّيش حاجة */
+.upd-bar{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:17;display:flex;align-items:center;gap:10px;background:var(--surface);color:var(--ink);border:1px solid var(--accent);border-radius:14px;padding:8px 10px 8px 14px;box-shadow:var(--shadow);font-size:.9rem;animation:fade .2s ease}
+.upd-bar span{flex:1}
+body.has-upd{padding-bottom:64px}
+@media (max-width:860px){
+  .upd-bar{bottom:calc(var(--tab) + 8px + env(safe-area-inset-bottom,0px))}
+  body.has-upd .fab{bottom:calc(var(--tab) + 82px + env(safe-area-inset-bottom,0px))}
+  body.has-upd .toast{bottom:calc(var(--tab) + 84px + env(safe-area-inset-bottom,0px))}
+}
+@media (min-width:861px){.upd-bar{left:auto;right:24px;max-width:420px}}

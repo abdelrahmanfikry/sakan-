@@ -1472,6 +1472,27 @@ function exportCsv(){ const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
 function backup(){ download(`sakan-backup-${today()}.json`,JSON.stringify(backupData(),null,2),"application/json"); }
 
 /* ---------------- PWA ---------------- */
+/* ---------------- تحديث التطبيق ----------------
+   كل ما التطبيق يرجع للواجهة (أو كل 15 دقيقة) بيشوف index.html على السيرفر: لو رقم نسخة app.js هناك أكبر من اللي شغال،
+   بيظهر شريط «في تحديث جديد» وزرار «حدّث» — مفيد للي سايب التطبيق مفتوح على الموبايل ومش بيقفله. */
+const APP_V = +(new URL(import.meta.url).searchParams.get("v")||0);
+let updShown=false, updLast=0;
+async function checkUpdate(force){
+  if(updShown||!APP_V||location.protocol!=="https:") return; const now=Date.now(); if(!force&&now-updLast<60e3) return; updLast=now;
+  try{ const html=await (await fetch("./index.html?u="+now,{cache:"no-store"})).text(); const m=/app\.js\?v=(\d+)/.exec(html);
+    if(m&&+m[1]>APP_V) showUpdate(); }catch(_){}
+}
+function showUpdate(){
+  if(updShown) return; updShown=true; const b=document.createElement("div"); b.className="upd-bar"; b.setAttribute("role","status");
+  b.innerHTML=`<span>✨ في تحديث جديد للتطبيق</span><button class="btn sm primary" type="button">حدّث</button><button class="btn sm icon ghost" type="button" aria-label="بعدين">✕</button>`;
+  const [up,later]=b.querySelectorAll("button");
+  up.onclick=async()=>{ up.disabled=true; up.textContent="بيحدّث…"; try{ const r=await navigator.serviceWorker?.getRegistration(); await r?.update(); }catch(_){} location.reload(); };
+  later.onclick=()=>{ b.remove(); document.body.classList.remove("has-upd"); updShown=false; updLast=Date.now()+30*60e3; };
+  document.body.appendChild(b); document.body.classList.add("has-upd");
+}
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden) checkUpdate(); });
+setInterval(()=>{ if(!document.hidden) checkUpdate(true); },15*60e3);
+setTimeout(()=>checkUpdate(true),20e3);
 if("serviceWorker" in navigator && location.protocol==="https:"){ navigator.serviceWorker.register("./sw.js").catch(()=>{});
   navigator.serviceWorker.addEventListener("message",e=>{ const v=e.data?.go; if(v&&S.user&&S.hid) go(v); }); }
 { const m=/^#go=([a-z]+)$/.exec(location.hash); if(m){ S.view=m[1]; history.replaceState(null,"",location.pathname+location.search); } }
