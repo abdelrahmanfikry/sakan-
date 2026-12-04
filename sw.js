@@ -1,6 +1,6 @@
 // App-shell cache: network first for pages/scripts, cache fallback offline.
-const CACHE = "sakan-v14";
-const SHELL = ["./", "index.html", "style.css", "app.js?v=14", "core.js?v=6", "firebase-config.js", "manifest.webmanifest", "icon.svg", "icon-192.png"];
+const CACHE = "sakan-v15";
+const SHELL = ["./", "index.html", "style.css", "app.js?v=14", "core.js?v=6", "firebase-config.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "badge-96.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", e => {
@@ -22,7 +22,7 @@ self.addEventListener("push", e => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data && e.data.text() }; }
   const go = (/^#go=([a-z]+)$/.exec(d.hash || "") || [])[1] || "";
   e.waitUntil(self.registration.showNotification(d.title || "سكن", {
-    body: d.body || "", icon: "icon-192.png", badge: "icon-192.png", tag: "sakan-" + Date.now(), renotify: true,
+    body: d.body || "", icon: "icon-192.png", badge: "badge-96.png", tag: "sakan-" + Date.now(), renotify: true,
     data: { go }, lang: "ar", dir: "rtl", vibrate: [120, 60, 120]
   }));
 });
