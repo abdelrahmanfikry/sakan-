@@ -281,3 +281,6 @@ code{font-family:ui-monospace,SFMono-Regular,monospace;background:var(--surface2
 
 .install-steps{margin:0 0 12px;padding-inline-start:20px;display:grid;gap:8px;line-height:1.7}
 .ios-share{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--accent-soft);color:var(--accent);font-size:13px;vertical-align:middle}
+
+#eMic.rec-on{background:#e5484d;color:#fff;animation:recPulse 1s ease-in-out infinite}
+@keyframes recPulse{50%{box-shadow:0 0 0 6px rgba(229,72,77,.25)}}
