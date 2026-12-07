@@ -31,6 +31,25 @@ service cloud.firestore {
       allow read, write: if authed() && uid == request.auth.uid;
     }
 
+    // تطبيق «نفقات الشغل»: دفتر لكل واحد (رقمه = رقم حسابه)، وصاحب الدفتر يضيف إيميلات اللي معاه.
+    // الصور في imgs لوحدها عشان تتمسح بعد الرفع من غير ما النفقة تتمسح.
+    match /wbooks/{b} {
+      function wbook() { return get(/databases/$(database)/documents/wbooks/$(b)).data; }
+      function inBook() { return authed() && (wbook().owner == request.auth.uid || (request.auth.token.email != null && request.auth.token.email.lower() in wbook().emails)); }
+      allow read: if authed() && (b == request.auth.uid || (request.auth.token.email != null && request.auth.token.email.lower() in resource.data.emails));
+      allow create: if authed() && b == request.auth.uid && request.resource.data.owner == request.auth.uid && request.resource.data.emails is list;
+      allow update: if authed() && resource.data.owner == request.auth.uid && request.resource.data.owner == resource.data.owner && request.resource.data.emails is list && request.resource.data.emails.size() <= 20;
+      allow delete: if false;
+      match /items/{id} {
+        allow read, delete: if inBook();
+        allow create, update: if inBook() && request.resource.data.amount is number && request.resource.data.amount > 0 && request.resource.data.amount < 100000000 && request.resource.data.title is string && request.resource.data.title.size() <= 200;
+      }
+      match /imgs/{id} {
+        allow read, delete: if inBook();
+        allow create, update: if inBook() && request.resource.data.data is string && request.resource.data.data.size() < 600000;
+      }
+    }
+
     // تطبيق «حسابات»: مصاريف شخصية — كل واحد يشوف ويعدّل بتاعه بس
     match /ledgers/{uid} {
       allow read, write: if authed() && uid == request.auth.uid;
