@@ -306,25 +306,21 @@ body.has-upd{padding-bottom:64px}
 .who-cats span{display:inline-flex;align-items:center;gap:5px}
 .who-cats i{width:9px;height:9px;border-radius:3px;display:inline-block}
 
-/* كشف حساب PDF (للطباعة بس) */
-#printArea{display:none}
+/* كشف حساب PDF — بيتطبع جوه #printRoot (نفس نظام الطباعة بتاع التقرير) */
 @media print{
-  @page{size:A4;margin:14mm}
-  body.printing>*:not(#printArea){display:none!important}
-  body.printing{background:#fff!important;padding:0!important}
-  body.printing #printArea{display:block;color:#111;font-size:12pt;direction:rtl;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  #printArea .pa-head{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #0d9488;padding-bottom:8px;margin-bottom:12px}
-  #printArea h1{font-size:18pt;margin:0}
-  #printArea h3{font-size:13pt;margin:14px 0 4px}
-  #printArea .pa-sub{color:#555;font-size:10.5pt}
-  #printArea .pa-logo{font-size:26pt}
-  #printArea table{width:100%;border-collapse:collapse;font-size:10.5pt}
-  #printArea th{background:#0d9488;color:#fff;padding:6px;text-align:center}
-  #printArea td{border-bottom:1px solid #ddd;padding:5px 6px;text-align:center;white-space:nowrap}
-  #printArea td.t,#printArea th.t{text-align:right;white-space:normal}
-  #printArea tr:nth-child(even) td{background:#f4f8f8}
-  #printArea .p{color:#0f7a3d} #printArea .m{color:#b42318}
-  #printArea .pa-total{margin-top:12px;font-size:13pt;border:1px solid #0d9488;border-radius:8px;padding:8px 12px;display:inline-block}
-  #printArea .pa-foot{margin-top:20px;color:#888;font-size:9pt;text-align:center}
-  #printArea tr{break-inside:avoid}
+  #printRoot .stmt{color:#111;font-size:12pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #printRoot .stmt .pa-head{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #0d9488;padding-bottom:8px;margin-bottom:12px}
+  #printRoot .stmt h1{font-size:18pt;margin:0}
+  #printRoot .stmt h3{font-size:13pt;margin:14px 0 4px}
+  #printRoot .stmt .pa-sub{color:#555;font-size:10.5pt}
+  #printRoot .stmt .pa-logo{font-size:26pt}
+  #printRoot .stmt table{width:100%;border-collapse:collapse;font-size:10.5pt}
+  #printRoot .stmt th{background:#0d9488;color:#fff;padding:6px;text-align:center}
+  #printRoot .stmt td{border-bottom:1px solid #ddd;padding:5px 6px;text-align:center;white-space:nowrap}
+  #printRoot .stmt td.t,#printRoot .stmt th.t{text-align:right;white-space:normal}
+  #printRoot .stmt tr:nth-child(even) td{background:#f4f8f8}
+  #printRoot .stmt .p{color:#0f7a3d} #printRoot .stmt .m{color:#b42318}
+  #printRoot .stmt .pa-total{margin-top:12px;font-size:13pt;border:1px solid #0d9488;border-radius:8px;padding:8px 12px;display:inline-block}
+  #printRoot .stmt .pa-foot{margin-top:20px;color:#888;font-size:9pt;text-align:center}
+  #printRoot .stmt tr{break-inside:avoid}
 }

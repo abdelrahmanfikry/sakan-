@@ -1043,7 +1043,7 @@ function printReport(m){
    ${pays.length?`<h2>الدفعات</h2><table><thead><tr><th>التاريخ</th><th>من</th><th>إلى</th><th>المبلغ</th></tr></thead><tbody>${pays.map(p=>tr([esc(p.date),esc(mName(p.from)),esc(mName(p.to)),money(p.amount)])).join("")}</tbody></table>`:""}</div>`;
   setTimeout(()=>window.print(),150);
 }
-window.addEventListener("afterprint",()=>{ const pr=document.getElementById("printRoot"); if(pr) pr.innerHTML=""; });
+// ملحوظة: مش بنفضّي #printRoot بعد الطباعة — على الموبايل «afterprint» بيحصل قبل ما المعاينة تتعمل فالصفحة كانت بتطلع بيضا. هو مخفي على الشاشة أصلًا.
 const COL_AR={import:"بيانات",expenses:"مصروف",payments:"دفعة",fund:"اشتراك صندوق",roster:"ساكن",users:"حساب",house:"إعدادات السكن",shopping:"مشتريات",chores:"مهمة",notes:"إعلان",polls:"تصويت",meters:"قراية عداد",items:"عهدة",contacts:"رقم",guests:"ضيف",loans:"سلفة",closings:"قفل شهر",prices:"سعر",jar:"حصالة",bookings:"حجز"};
 const ACT_AR={create:"أضاف",update:"عدّل",delete:"حذف"};
 const FIELD_AR={price:"السعر",shop:"المحل",unit:"الوحدة",jarCfg:"الحصالة",title:"البند",amount:"المبلغ",date:"التاريخ",category:"الفئة",paidBy:"دفعه",split:"التقسيم",note:"ملاحظة",from:"من",to:"إلى",status:"الحالة",method:"الطريقة",name:"الاسم",weight:"الوزن",active:"ساكن",role:"الدور",memberId:"مربوط بـ",deposit:"التأمين",item:"الحاجة",qty:"الكمية",bought:"اتشرى",text:"النص",pinned:"مثبّت",reading:"القراية",type:"النوع",hostId:"المستضيف",factor:"الحصة",lockedMonths:"الشهور المقفولة",recurring:"الفواتير الثابتة",categories:"أنواع المصاريف",budgets:"الميزانية",guestCats:"أنواع الضيوف",recSkip:"فواتير متشالة",meterPrices:"أسعار العدادات",fundCfg:"الصندوق",currency:"العملة",rulesText:"قوانين السكن",depositHolder:"ماسك التأمين",noGuests:"من غير ضيوف",room:"الأوضة",lastDone:"آخر مرة",closed:"مقفول"};
@@ -1253,14 +1253,14 @@ function stmtPdf(mid){
   const ipay=id=>{ const i=payInfo(id); return i.ipa||i.wallet||i.phone||""; };
   const settle=owe.length?`<h3>المطلوب منه</h3><ul>${owe.map(p=>`<li>${money(p.amount)} لـ ${esc(mName(p.to))}${ipay(p.to)?` — إنستاباي/محفظة: <span dir="ltr">${esc(ipay(p.to))}</span>`:""}</li>`).join("")}</ul>`
     :get.length?`<h3>المطلوب له</h3><ul>${get.map(p=>`<li>${money(p.amount)} من ${esc(mName(p.from))}</li>`).join("")}</ul>`:"";
-  let box=document.getElementById("printArea"); if(!box){ box=document.createElement("div"); box.id="printArea"; document.body.appendChild(box); }
-  box.innerHTML=`<div class="pa-head"><div><h1>كشف حساب — ${esc(mName(mid))}</h1><div class="pa-sub">${esc(S.house?.name||"سكن")} · ${new Date().toLocaleDateString("ar-EG",{year:"numeric",month:"long",day:"numeric"})}</div></div><div class="pa-logo">🏠</div></div>
+  const box=document.getElementById("printRoot");
+  box.innerHTML=`<div class="stmt"><div class="pa-head"><div><h1>كشف حساب — ${esc(mName(mid))}</h1><div class="pa-sub">${esc(S.house?.name||"سكن")} · ${new Date().toLocaleDateString("ar-EG",{year:"numeric",month:"long",day:"numeric"})}</div></div><div class="pa-logo">🏠</div></div>
    <table><thead><tr><th>التاريخ</th><th class="t">البيان</th><th>له</th><th>عليه</th><th>الرصيد</th></tr></thead><tbody>${rows}</tbody></table>
    <div class="pa-total">الرصيد النهائي: <b class="${run>0.009?"p":run<-0.009?"m":""}">${money(Math.abs(run))} ${run>0.009?"ليه":run<-0.009?"عليه":"متصفّي"}</b></div>${settle}
-   <div class="pa-foot">اتعمل من تطبيق «سكن» — ${esc(location.host+location.pathname)}</div>`;
+   <div class="pa-foot">اتعمل من تطبيق «سكن» — ${esc(location.host+location.pathname)}</div></div>`;
+  // على الموبايل window.print() مش بتستنى (المعاينة بتتعمل بعدها) — فمحتوى #printRoot بيفضل لحد الطباعة الجاية، وهو مخفي على الشاشة أصلًا
   const old=document.title; document.title=`كشف حساب ${mName(mid)} - ${today()}`;
-  const done=()=>{ document.body.classList.remove("printing"); document.title=old; removeEventListener("afterprint",done); };
-  document.body.classList.add("printing"); addEventListener("afterprint",done); setTimeout(()=>{ window.print(); setTimeout(done,1500); },60);
+  setTimeout(()=>{ window.print(); setTimeout(()=>{ document.title=old; },60e3); },120);
 }
 function moveOutModal(mid){
   const m=S.roster.find(x=>x.id===mid); const net=C.balances(data(),"")[mid]?.net||0; const dep=+m.deposit||0; const items=S.items.filter(i=>i.holder===mid);
