@@ -611,6 +611,15 @@ function stats(head){
    <div class="stat"><div class="l"><span class="ic">${icon("swap")}</span>آخر شهر مقابل اللي قبله</div><div class="v ${last>prev?"neg":"pos"}">${prev?Math.round((last-prev)/prev*100)+"٪":"—"}</div></div>
    <div class="stat"><div class="l"><span class="ic">${icon("users")}</span>نصيب الفرد</div><div class="v">${money(active().length?tot/active().length:0)}</div></div></div>
   ${bud.length?`<section class="card"><div class="card-head"><h2 class="h">الميزانية — ${esc(monthName(bm))}</h2></div><div class="list">${bud.map(([c,v])=>{const s=spentC(c); return `<div class="hbar"><span>${esc(c)}</span><div class="bar"><i class="${s>v?"over":""}" style="width:${Math.min(100,s/v*100)}%"></i></div><span class="num ${s>v?"neg":""}">${money(s)} / ${money(v)}</span></div>`;}).join("")}</div></section>`:""}
+  ${(()=>{ // مين بيصرف على إيه: لكل ساكن شريط واحد مقسّم بألوان الفئات (اللي دفعه من جيبه في الشهر المختار)
+    const CC=["#0d9488","#2563eb","#d97706","#db2777","#7c3aed","#16a34a","#dc2626","#0891b2","#65a30d","#9333ea"], cn=cats.map(c=>c[0]), col=c=>CC[cn.indexOf(c)%CC.length];
+    const per={}; list.forEach(e=>{ const k=e.paidBy; if(!k) return; (per[k]=per[k]||{t:0,c:{}}); const c=e.category||"أخرى", v=+e.amount||0; per[k].t+=v; per[k].c[c]=(per[k].c[c]||0)+v; });
+    const rows=Object.entries(per).sort((x,y)=>y[1].t-x[1].t), pm=Math.max(1,...rows.map(r=>r[1].t));
+    if(!rows.length) return "";
+    return `<section class="card"><div class="card-head"><h2 class="h">مين بيصرف على إيه</h2><span class="tiny">اللي دفعه كل واحد${m?" — "+esc(monthName(m)):""}</span></div>
+     <div class="list">${rows.map(([id,r])=>`<div class="who-row"><div class="who-top"><b>${esc(mName(id))}</b><span class="num">${money(r.t)} <span class="tiny">${Math.round(r.t/tot*100)}٪</span></span></div>
+      <div class="stack" style="width:${Math.max(6,r.t/pm*100)}%" role="img" aria-label="${esc(mName(id))}: ${Object.entries(r.c).map(([c,v])=>esc(c)+" "+money(v)).join("، ")}">${Object.entries(r.c).sort((x,y)=>y[1]-x[1]).map(([c,v])=>`<i style="flex:${v};background:${col(c)}" title="${esc(c)}: ${money(v)}"></i>`).join("")}</div>
+      <div class="who-cats tiny">${Object.entries(r.c).sort((x,y)=>y[1]-x[1]).map(([c,v])=>`<span><i style="background:${col(c)}"></i>${esc(c)} ${money(v)}</span>`).join("")}</div></div>`).join("")}</div></section>`; })()}
   <div class="grid"><section class="card"><div class="card-head"><h2 class="h">حسب الفئة</h2></div>${cats.length?`<div class="list">${cats.map(([c,v])=>`<div class="hbar"><span>${esc(c)}</span><div class="bar"><i style="width:${v/mx*100}%"></i></div><span class="num">${money(v)} <span class="tiny">${Math.round(v/tot*100)}٪</span></span></div>`).join("")}</div>`:emptyBox("chart","مفيش بيانات")}</section>
   <section class="card"><div class="card-head"><h2 class="h">كل شهر</h2></div>${months.length?`<div class="list">${months.map(([k,v])=>`<div class="hbar"><span>${esc(monthName(k))}</span><div class="bar"><i style="width:${v/mm*100}%"></i></div><span class="num">${money(v)}</span></div>`).join("")}</div>`:emptyBox("chart","مفيش بيانات")}</section></div>
   ${personSection()}
@@ -1092,6 +1101,7 @@ function voiceExp(btn){
 }
 document.addEventListener("change",e=>{ const c=e.target.closest("[data-np]"); if(!c||!S.user) return;
   updateDoc(H("users",S.user.uid),{["notifPrefs."+c.dataset.np]:c.checked}).then(()=>toast(c.checked?"هيوصلك":"مش هيوصلك تاني")).catch(()=>{ c.checked=!c.checked; toast("ما اتحفظش — جرّب تاني"); }); });
+document.addEventListener("click",e=>{ const p=e.target.closest('[data-act="stmtPdf"]'); if(p){ e.preventDefault(); stmtPdf(p.dataset.id); } });
 document.addEventListener("click",e=>{ const b=e.target.closest("#eMic"); if(b){ e.preventDefault(); voiceExp(b); } });
 function expModal(e,preset){
   const isNew=!e; const mine=myMember();
@@ -1219,16 +1229,38 @@ function pollModal(){
       if(!q) return toast("اكتب السؤال"); if(o.length<2) return toast("محتاج اختيارين على الأقل");
       try{ await addDoc(HC("polls"),{question:q,options:o,votes:{},closed:false,createdBy:S.user.uid,createdAt:iso()}); toast("اتنشر"); closeModal(); }catch(e){ fail(e); } }; });
 }
-function statementModal(mid){
+function stmtLines(mid){
   const lines=[];
   S.expenses.forEach(e=>{ const sh=C.shares(e,S.roster)[mid]||0, pd=e.paidBy===mid?+e.amount:0; if(sh||pd) lines.push([e.date,e.createdAt||"",e.title,pd,sh]); });
   S.payments.filter(C.confirmed).forEach(p=>{ if(p.from===mid) lines.push([p.date,p.createdAt||"",`دفعة لـ ${mName(p.to)}`,+p.amount,0]); if(p.to===mid) lines.push([p.date,p.createdAt||"",`استلم من ${mName(p.from)}`,0,+p.amount]); });
   if(F("fund")) S.fund.filter(C.confirmed).forEach(f=>{ if(f.memberId===mid) lines.push([f.date,f.createdAt||"","اشتراك الصندوق",+f.amount,0]); });
   lines.sort((a,b)=>(a[0]||"").localeCompare(b[0]||"")||a[1].localeCompare(b[1]));
+  return lines;
+}
+function statementModal(mid){
+  const lines=stmtLines(mid);
   let run=0; const rows=lines.map(l=>{ run=r2(run+l[3]-l[4]); return `<tr><td class="n">${esc(l[0])}</td><td>${esc(l[2])}</td><td class="n pos">${l[3]?money(l[3]):""}</td><td class="n neg">${l[4]?money(l[4]):""}</td><td class="n ${run>0.009?"pos":run<-0.009?"neg":""}">${money(run)}</td></tr>`; }).join("");
   modal(`<h3>كشف حساب — ${esc(mName(mid))}<button class="btn icon ghost" data-close>${icon("x")}</button></h3>${lines.length?`<div class="tablebox"><table><thead><tr><th class="n">التاريخ</th><th>البيان</th><th class="n">له</th><th class="n">عليه</th><th class="n">الرصيد</th></tr></thead><tbody>${rows}</tbody></table></div>
    <p style="margin:14px 0 0;font-weight:600">الرصيد النهائي: <span class="${run>0.009?"pos":run<-0.009?"neg":""}">${money(Math.abs(run))} ${run>0.009?"ليه":run<-0.009?"عليه":"متصفّي"}</span></p>`:emptyBox("receipt","مفيش حركات")}
-   <div class="mfoot"><button class="btn" data-close>إغلاق</button></div>`,null,true);
+   <div class="mfoot">${lines.length?`<button class="btn primary" data-act="stmtPdf" data-id="${mid}">${icon("download")} PDF</button>`:""}<button class="btn" data-close>إغلاق</button></div>`,null,true);
+}
+/* كشف حساب PDF: بنحط نسخة مرتبة للطباعة في الصفحة ونفتح نافذة الطباعة — منها «حفظ كـ PDF» أو مشاركة.
+   بيشتغل على الأندرويد والآيفون والكمبيوتر من غير أي مكتبة. */
+function stmtPdf(mid){
+  const lines=stmtLines(mid); let run=0;
+  const rows=lines.map(l=>{ run=r2(run+l[3]-l[4]); return `<tr><td>${esc(l[0])}</td><td class="t">${esc(l[2])}</td><td>${l[3]?money(l[3]):""}</td><td>${l[4]?money(l[4]):""}</td><td class="${run>0.009?"p":run<-0.009?"m":""}">${money(run)}</td></tr>`; }).join("");
+  const plan=C.settlePlan(C.balances(data(),"")), owe=plan.filter(p=>p.from===mid), get=plan.filter(p=>p.to===mid);
+  const ipay=id=>{ const i=payInfo(id); return i.ipa||i.wallet||i.phone||""; };
+  const settle=owe.length?`<h3>المطلوب منه</h3><ul>${owe.map(p=>`<li>${money(p.amount)} لـ ${esc(mName(p.to))}${ipay(p.to)?` — إنستاباي/محفظة: <span dir="ltr">${esc(ipay(p.to))}</span>`:""}</li>`).join("")}</ul>`
+    :get.length?`<h3>المطلوب له</h3><ul>${get.map(p=>`<li>${money(p.amount)} من ${esc(mName(p.from))}</li>`).join("")}</ul>`:"";
+  let box=document.getElementById("printArea"); if(!box){ box=document.createElement("div"); box.id="printArea"; document.body.appendChild(box); }
+  box.innerHTML=`<div class="pa-head"><div><h1>كشف حساب — ${esc(mName(mid))}</h1><div class="pa-sub">${esc(S.house?.name||"سكن")} · ${new Date().toLocaleDateString("ar-EG",{year:"numeric",month:"long",day:"numeric"})}</div></div><div class="pa-logo">🏠</div></div>
+   <table><thead><tr><th>التاريخ</th><th class="t">البيان</th><th>له</th><th>عليه</th><th>الرصيد</th></tr></thead><tbody>${rows}</tbody></table>
+   <div class="pa-total">الرصيد النهائي: <b class="${run>0.009?"p":run<-0.009?"m":""}">${money(Math.abs(run))} ${run>0.009?"ليه":run<-0.009?"عليه":"متصفّي"}</b></div>${settle}
+   <div class="pa-foot">اتعمل من تطبيق «سكن» — ${esc(location.host+location.pathname)}</div>`;
+  const old=document.title; document.title=`كشف حساب ${mName(mid)} - ${today()}`;
+  const done=()=>{ document.body.classList.remove("printing"); document.title=old; removeEventListener("afterprint",done); };
+  document.body.classList.add("printing"); addEventListener("afterprint",done); setTimeout(()=>{ window.print(); setTimeout(done,1500); },60);
 }
 function moveOutModal(mid){
   const m=S.roster.find(x=>x.id===mid); const net=C.balances(data(),"")[mid]?.net||0; const dep=+m.deposit||0; const items=S.items.filter(i=>i.holder===mid);
