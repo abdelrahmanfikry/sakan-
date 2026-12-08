@@ -571,3 +571,13 @@ function toast(msg, onUndo){
   document.body.appendChild(t); tt = setTimeout(() => t.remove(), onUndo ? 5000 : 3000);
 }
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+/* شريط «في تحديث جديد» — زي «سكن»: لو اترفعت نسخة أحدث والتطبيق مفتوح، يظهر زرار «حدّث» */
+const APP_V = +(new URL(import.meta.url).searchParams.get("v") || 0); let updShown = false, updLast = 0;
+async function checkUpdate(force){ if (updShown || !APP_V || location.protocol !== "https:") return; const now = Date.now(); if (!force && now - updLast < 60e3) return; updLast = now;
+  try { const h = await (await fetch("./index.html?u=" + now, { cache: "no-store" })).text(); const m = /app\.js\?v=(\d+)/.exec(h); if (m && +m[1] > APP_V) showUpdate(); } catch (_) {} }
+function showUpdate(){ if (updShown) return; updShown = true; const b = document.createElement("div"); b.className = "upd-bar";
+  b.innerHTML = `<span>✨ في تحديث جديد</span><button class="btn primary">حدّث</button><button class="icon-btn" aria-label="بعدين">✕</button>`;
+  const [u, l] = b.querySelectorAll("button"); u.onclick = () => location.reload(); l.onclick = () => { b.remove(); updShown = false; updLast = Date.now() + 30 * 60e3; };
+  document.body.appendChild(b); }
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkUpdate(); });
+setInterval(() => { if (!document.hidden) checkUpdate(true); }, 15 * 60e3); setTimeout(() => checkUpdate(true), 20e3);

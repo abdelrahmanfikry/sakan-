@@ -159,3 +159,6 @@ details summary{cursor:pointer;list-style:none} details summary::-webkit-details
 .hero-s b{font-family:var(--f-display);font-size:1.6rem;display:block}
 .rep .chips{margin-top:6px}
 .tabbar button{max-width:96px;font-size:.68rem}
+
+.upd-bar{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:30;display:flex;align-items:center;gap:8px;background:var(--surface);border:1.5px solid var(--accent);border-radius:16px;padding:8px 10px 8px 14px;box-shadow:var(--shadow);max-width:560px;margin:0 auto}
+.upd-bar span{flex:1}
