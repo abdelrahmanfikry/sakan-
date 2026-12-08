@@ -776,6 +776,7 @@ function account(head){
     ${F("notifications")?(pushOn?row("bell","إشعارات الموبايل",devOk?"الجهاز ده مسجّل ✅":"بيسجّل الجهاز…",`<span class="chip pos">شغّالة</span>`,'data-act="pushTest" title="جرّب"'):perm==="denied"?row("bell","إشعارات الموبايل","مقفولة من المتصفح — افتحها من إعدادات الموقع",`<span class="chip neg">مقفولة</span>`,"disabled"):perm==="unsupported"?row("bell","إشعارات الموبايل",canInstall()?"ثبّت التطبيق الأول":"المتصفح مش بيدعمها",`<span class="chip">غير متاحة</span>`,canInstall()?'data-act="installApp"':"disabled"):row("bell","فعّل الإشعارات","توصلك حتى والموقع مقفول","",'data-act="enableNotif"')):""}
     ${F("notifications")&&pushOn?`<details class="set-more"><summary>${icon("gear")} اختار الإشعارات اللي توصلك</summary><div class="np-list">${PUSH_TYPES.map(([k,l])=>`<label class="toggle"><span class="grow">${l}</span><span class="switch"><input type="checkbox" data-np="${k}" ${me().notifPrefs?.[k]!==false?"checked":""}><span></span></span></label>`).join("")}</div><button class="btn sm" data-act="pushTest" style="margin-top:8px">${icon("bell")} ابعت إشعار تجربة</button></details>`:""}
     ${row(isDark()?"moon":"sun","الوضع الغامق",isDark()?"شغّال":"مقفول",sw(isDark()),'data-act="theme"')}
+    ${bioAllowed()&&bioSupported()?row("lock","قفل بالبصمة",bioOn()?"شغّال على الجهاز ده — بيقفل لما تسيبه دقيقة":"افتح التطبيق ببصمتك أو وشّك",sw(bioOn()),'data-act="bioToggle"'):""}
     ${"vibrate" in navigator?row("phone","اهتزاز خفيف","رجّة صغيرة لما تحفظ أو تأكّد حاجة",sw(hapticOn()),'data-act="haptic"'):""}
     ${canInstall()?row("download","ثبّت التطبيق","أيقونة على الشاشة الرئيسية زي أي أبلكيشن","",'data-act="installApp"'):""}
     ${Object.keys(S.memberships).length>1?`<label class="set-row"><span class="set-ic">${icon("home")}</span><span class="grow"><b>السكن الحالي</b><span class="tiny">بدّل بين السكنات</span></span><select id="accHouse" class="set-sel">${Object.entries(S.memberships).map(([id,n])=>`<option value="${id}" ${id===S.hid?"selected":""}>${esc(n)}</option>`).join("")}</select></label>`:""}
@@ -951,6 +952,9 @@ function settings(head){
   <section class="card"><div class="card-head"><h2 class="h">🏠 الإيجار والتحصيل</h2><button class="btn sm primary" data-act="rentCfg">${icon("gear")} الإعداد</button></div>
    ${(()=>{ const c=rentCfg(); if(!c.on||!c.collector) return `<p class="sub" style="margin:0">مقفول — حدّد المبلغ ويوم الدفع والمسؤول عن التجميع ونصيب كل واحد، وكل واحد هيوصله تنبيه قبل الميعاد يحوّل نصيبه.</p>`;
      const st=rentStatus(); return `<p class="sub" style="margin:0 0 8px">${money(st.total)} · يوم ${+c.dueDay} من كل شهر · بيجمّع ${esc(mName(c.collector))} · تنبيه قبلها بـ ${c.remindDays} يوم${c.autoExp?" · المصروف بيتضاف تلقائي":""}</p><div class="rent-list">${st.rows.map(x=>`<span class="rent-p ${x.done?"ok":""}">${x.done?"✅":"⏳"} ${esc(shortName(x.id))} <b>${money(x.share)}</b></span>`).join("")}</div>`; })()}</section>
+  <section class="card"><div class="card-head"><h2 class="h">${icon("lock")} الأمان والدعوة</h2></div>
+   <label class="f">القفل بالبصمة (كل واحد بيشغّله على موبايله من «حسابي»)<select id="secBio"><option value="off" ${secCfg().bioLock==="off"?"selected":""}>مقفول</option><option value="admins" ${secCfg().bioLock==="admins"?"selected":""}>للمديرين بس</option><option value="all" ${secCfg().bioLock==="all"?"selected":""}>متاح للكل</option></select></label>
+   <div style="margin-top:10px">${sw("data-sec","qrInvite",secCfg().qrInvite,"دعوة بـ QR","يظهر كود QR في نافذة الدعوة — الساكن يصوّره وينضم")}</div></section>
   <section class="card"><div class="card-head"><h2 class="h">😅 تنبيه الديون بهزار</h2></div><p class="sub" style="margin:0 0 10px">أي حد عليه أكتر من المبلغ ده بيوصله إشعار لطيف فيه هزار كل 3 أيام، وكارت في الرئيسية بتاعته.</p>
    ${sw("data-debt","on",debtCfg().on,"شغّال","")}<div class="actions" style="margin-top:10px"><label class="f" style="flex:1 1 160px">لما يعدّي<input id="debtLimit" type="number" min="50" step="50" value="${+debtCfg().limit||500}"></label><button class="btn" data-act="saveDebt">حفظ</button><button class="btn" data-act="debtPreview">شوف مثال</button></div></section>
   <section class="card"><div class="card-head"><h2 class="h">قفل الشهور</h2></div><p class="sub" style="margin:0 0 12px">الشهر المقفول محدش يعدّل فيه غير المدير.</p><div class="checks">${ms.map(m=>`<label><input type="checkbox" data-lock="${m}" ${(h.lockedMonths||[]).includes(m)?"checked":""}> ${esc(monthName(m))}</label>`).join("")}</div></section>
@@ -1248,7 +1252,44 @@ function celebrate(){
   if(done.length){ confetti(); toast(done.includes(mine)?"🎉 اتصفّيت خالص! ولا مليم عليك ولا ليك":`🎉 ${done.map(shortName).join(" و")} اتصفّى خالص`); return; }
   if(prev.rentDone===false&&rentDone===true){ confetti(); toast("🎉 الكل حوّل الإيجار — شقة محترمة!"); }
 }
-function afterData(){ if(!S.user||!S.hid||!S.house) return; if(!["house","users","roster","expenses","payments"].every(k=>S.loaded[k])) return; autoRecurring(); billReminders(); debtNudges(); rentReminders(); usageWatch(); appBadge(); celebrate(); monthlyStatement(); setTimeout(()=>pollPopup(),1200); if(!S.pushTried&&pushOk()&&Notification.permission==="granted"){ S.pushTried=true; pushSubscribe().then(()=>{ if(S.view==="notifs") render(); }); } sysNotify(); touchActive(); syncClaims();
+/* ---------------- الأمان: قفل بالبصمة + دعوة بـ QR ----------------
+   secCfg (في إعدادات السكن، المدير بيتحكم فيها):
+     bioLock: "off" | "admins" | "all"  ← مين مسموحله يقفل التطبيق بالبصمة على جهازه
+     qrInvite: true/false               ← يظهر QR في نافذة الدعوة
+   القفل محلي على الجهاز (WebAuthn بمفتاح الجهاز نفسه: بصمة/وش/PIN) — بيمنع حد يفتح التطبيق من موبايلك. */
+const secCfg = () => ({bioLock:"off", qrInvite:true, ...(S.house?.secCfg||{})});
+async function qrSvg(text){ const m=await import("https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm"); const qrcode=m.default||m; const q=qrcode(0,"M"); q.addData(text); q.make(); return q.createSvgTag({cellSize:6,margin:3,scalable:true}); }
+const bioKey = () => "sakan-bio-"+(S.user?.uid||"");
+const bioSupported = () => !!(window.PublicKeyCredential&&navigator.credentials&&window.isSecureContext);
+const bioAllowed = () => { const m=secCfg().bioLock; return m==="all"||(m==="admins"&&isAdmin()); };
+const bioOn = () => bioAllowed()&&bioSupported()&&!!store.get(bioKey());
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const ub64 = s => Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")+"===".slice((s.length+3)%4)),c=>c.charCodeAt(0));
+async function bioEnable(){
+  if(!bioSupported()) return toast("الجهاز ده مش بيدعم القفل بالبصمة");
+  try{ const c=await navigator.credentials.create({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rp:{name:"سكن",id:location.hostname},
+      user:{id:new TextEncoder().encode(S.user.uid).slice(0,64),name:S.user.email||S.user.uid,displayName:S.user.displayName||"سكن"},
+      pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],authenticatorSelection:{authenticatorAttachment:"platform",userVerification:"required",residentKey:"discouraged"},timeout:60000}});
+    store.set(bioKey(),b64u(c.rawId)); render(); toast("🔒 القفل بالبصمة اشتغل على الجهاز ده"); }
+  catch(e){ if(e.name!=="NotAllowedError") fail(e); }
+}
+function bioDisable(){ try{ localStorage.removeItem(bioKey()); }catch(_){} render(); toast("القفل بالبصمة اتقفل"); }
+async function bioUnlock(){ const id=store.get(bioKey()); if(!id) return true;
+  try{ await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rpId:location.hostname,allowCredentials:[{type:"public-key",id:ub64(id)}],userVerification:"required",timeout:60000}}); return true; }
+  catch(e){ return false; } }
+function bioLock(){
+  if(!S.user||!bioOn()||document.getElementById("bioLock")) return;
+  const el=document.createElement("div"); el.id="bioLock"; el.className="bio-lock";
+  el.innerHTML=`<div class="bio-card"><img src="icon-192.png" alt="" width="72" height="72"><b>سكن مقفول</b><span class="sub">افتح ببصمتك أو وشّك</span>
+    <button class="btn primary" id="bioGo">${icon("lock")} افتح</button><button class="btn ghost sm" id="bioOut">خروج من الحساب</button></div>`;
+  document.body.appendChild(el); document.body.classList.add("locked");
+  const go=async()=>{ const b=el.querySelector("#bioGo"); b.disabled=true; const ok=await bioUnlock(); b.disabled=false; if(ok){ el.remove(); document.body.classList.remove("locked"); buzz(12); } else toast("ماتفتحش — جرّب تاني"); };
+  el.querySelector("#bioGo").onclick=go; el.querySelector("#bioOut").onclick=()=>{ el.remove(); document.body.classList.remove("locked"); signOut(auth); };
+  setTimeout(go,250);
+}
+let hiddenAt=0;
+document.addEventListener("visibilitychange",()=>{ if(document.hidden) hiddenAt=Date.now(); else if(hiddenAt&&Date.now()-hiddenAt>60000) bioLock(); });
+function afterData(){ if(!S.user||!S.hid||!S.house) return; if(!["house","users","roster","expenses","payments"].every(k=>S.loaded[k])) return; autoRecurring(); billReminders(); debtNudges(); rentReminders(); usageWatch(); appBadge(); celebrate(); if(!S.bioChecked){ S.bioChecked=true; bioLock(); } monthlyStatement(); setTimeout(()=>pollPopup(),1200); if(!S.pushTried&&pushOk()&&Notification.permission==="granted"){ S.pushTried=true; pushSubscribe().then(()=>{ if(S.view==="notifs") render(); }); } sysNotify(); touchActive(); syncClaims();
   if(pendingGo&&!document.querySelector("#modalRoot .overlay")){ const g=pendingGo; pendingGo=null;
     if(g==="pay"){ if(F("payments")&&canWrite()) payModal(); } else if(g==="exp"){ if(canAddExp()) expModal(); } else if(g==="img"){ shareMonthImg(); } else if(navItems().some(i=>i[0]===g)||g==="account") go(g); }
   if(pendingFast&&!document.querySelector("#modalRoot .overlay")){ const p=pendingFast; pendingFast=null; fastExp(p.text); } autoBackup(false); }
@@ -1647,7 +1688,8 @@ function inviteModal(){
    ${PM("autoJoin")?"":`<div class="notice" style="margin-bottom:12px">الانضمام بالكود مقفول من الصلاحيات — افتحه الأول.</div>`}
    <div class="code-box">${esc(code)}</div><p class="sub" style="text-align:center">أو ابعتلهم اللينك ده — بيدخلوا بحساب جوجل وينضموا على طول</p>
    <div class="payinfo"><code>${esc(link)}</code></div>
-   <div class="mfoot"><button class="btn primary" data-copy="${esc(link)}" data-msg="اتنسخ اللينك">${icon("copy")} انسخ اللينك</button><a class="btn" href="https://wa.me/?text=${encodeURIComponent(`انضم لحسابات ${S.house.name} على سكن: ${link}`)}" target="_blank" rel="noopener noreferrer">${icon("wa")} ابعت واتساب</a><button class="btn" data-close>تمام</button></div>`);
+   ${secCfg().qrInvite?`<div class="qr-box" id="qrBox"><span class="tiny">بيجهّز الـ QR…</span></div><p class="tiny" style="text-align:center;margin:6px 0 0">خلّي الساكن الجديد يصوّر الكود بكاميرا موبايله — هيفتح الموقع وينضم على طول</p>`:""}
+   <div class="mfoot"><button class="btn primary" data-copy="${esc(link)}" data-msg="اتنسخ اللينك">${icon("copy")} انسخ اللينك</button><a class="btn" href="https://wa.me/?text=${encodeURIComponent(`انضم لحسابات ${S.house.name} على سكن: ${link}`)}" target="_blank" rel="noopener noreferrer">${icon("wa")} ابعت واتساب</a><button class="btn" data-close>تمام</button></div>`,ov=>{ const box=ov.querySelector("#qrBox"); if(box) qrSvg(link).then(svg=>{ box.innerHTML=svg; }).catch(()=>{ box.innerHTML=`<span class="tiny">مقدرتش أحمّل الـ QR — اتأكد من النت</span>`; }); });
 }
 /* ---------------- مصروف سريع: مبلغ + فئة، أو رسالة كل سطر فيها مصروف ---------------- */
 const fastPayer = () => myMember() || (isAdmin()?active()[0]?.id:null);
@@ -1772,6 +1814,8 @@ function bindView(){
   on("fPerson","change",e=>{ S.f.person=e.target.value; render(); });
   on("pQ","input",e=>{ S.f.pq=e.target.value; clearTimeout(bindView.p); bindView.p=setTimeout(()=>{ const pos=e.target.selectionStart; e.target.blur(); render(); const q=document.getElementById("pQ"); if(q){ q.focus(); q.setSelectionRange(pos,pos);} },300); });
   const c=document.getElementById("content");
+  const sb=c.querySelector("#secBio"); sb&&(sb.onchange=()=>upHouse({"secCfg.bioLock":sb.value},"اتحفظ"));
+  c.querySelectorAll("[data-sec]").forEach(i=>i.onchange=()=>upHouse({["secCfg."+i.dataset.sec]:i.checked},i.checked?"اتشغّل":"اتقفل"));
   c.querySelectorAll("[data-debt]").forEach(i=>i.onchange=()=>upHouse({"debtNudge.on":i.checked},i.checked?"التنبيه اتشغّل":"التنبيه اتقفل"));
   c.querySelectorAll("[data-feat]").forEach(i=>i.onchange=()=>upHouse({["features."+i.dataset.feat]:i.checked},i.checked?"اتشغّلت":"اتقفلت"));
   c.querySelectorAll("[data-perm]").forEach(i=>i.onchange=()=>upHouse({["perms."+i.dataset.perm]:i.checked},"اتحفظت الصلاحية"));
@@ -1934,6 +1978,7 @@ function handle(a,b={dataset:{}}){
     case "backup": return backup();
     case "backupNow": return autoBackup(true);
     case "supScan": return superScan();
+    case "bioToggle": return bioOn()?bioDisable():bioEnable();
     case "haptic": { store.set("sakan-haptic",hapticOn()?"0":"1"); render(); return hapticOn()&&buzz(20); }
     case "rentCfg": return isAdmin()&&rentModal();
     case "rentPaid": { const c=rentCfg(), st=rentStatus(), r=st.rows.find(x=>x.id===myMember()); if(!r) return; return payModal(null,{from:r.id,to:c.collector,amount:r2(r.share-r.sent-r.pend)}); }

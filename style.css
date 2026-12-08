@@ -456,3 +456,13 @@ body.has-upd{padding-bottom:64px}
 .rm-row .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rm-amt{width:96px!important;flex:none;padding:6px 8px!important}
 .chip.warn{background:var(--warn-soft);color:var(--warn)}
+
+/* دعوة QR + القفل بالبصمة */
+.qr-box{display:grid;place-items:center;margin:12px auto 0;padding:12px;width:min(240px,70vw);aspect-ratio:1;background:#fff;border-radius:18px}
+.qr-box svg{width:100%;height:100%}
+body.locked{overflow:hidden}
+.bio-lock{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:var(--bg);backdrop-filter:blur(20px)}
+.bio-card{display:grid;justify-items:center;gap:8px;text-align:center;padding:24px}
+.bio-card img{border-radius:20px;box-shadow:0 12px 30px -10px rgba(11,143,134,.55)}
+.bio-card b{font-family:var(--f-display);font-size:1.3rem;margin-top:6px}
+.bio-card .btn.primary{margin-top:10px;min-width:180px}
