@@ -333,7 +333,7 @@ function render(){
   if(document.querySelector("#modalRoot .overlay")) { S.dirty=true; }
   const ready=["house","users","roster","expenses","payments"].every(k=>S.loaded[k]);
   C.ctx.on=F("guests"); C.ctx.guests=S.guests; C.ctx.cats=guestCats();
-  const items=navItems(); if(!items.find(i=>i[0]===S.view)) S.view="home";
+  const items=navItems(); if(S.view!=="account"&&!items.find(i=>i[0]===S.view)) S.view="home";
   const h=S.house||{}; const m=me();
   const navBtn=([v,l,ic])=>{ const b=badgeFor(v); return `<button class="nav-btn" data-go="${v}" ${S.view===v?'aria-current="page"':""}>${icon(ic)}<span>${l}</span>${b?`<span class="nav-badge">${b}</span>`:""}</button>`; };
   const tabs=["home","expenses",F("payments")?"payments":null,"members"].filter(Boolean).map(v=>items.find(i=>i[0]===v)).filter(Boolean);
@@ -347,21 +347,21 @@ function render(){
      ${houses.length>1?`<select id="houseSel" aria-label="تبديل السكن">${houses.map(([id,n])=>`<option value="${id}" ${id===S.hid?"selected":""}>${esc(n)}</option>`).join("")}</select>`:""}
      <button class="nav-btn" data-act="newHouse">${icon("plus")}<span>سكن جديد أو انضم بكود</span></button>
      <button class="nav-btn" data-act="theme">${icon(isDark()?"sun":"moon")}<span>${isDark()?"الوضع الفاتح":"الوضع الغامق"}</span></button>
-     <div class="me"><img class="avatar" alt="" src="${esc(S.user.photoURL||"")}" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"><div><b>${esc(S.user.displayName||"")}</b><span class="tiny">${myMember()?esc(mName(myMember())):"مش مربوط باسم"}</span></div><button class="btn icon ghost" data-act="logout" title="خروج">${icon("logout")}</button></div>
+     <div class="me"><button class="avatar-btn" data-go="account" title="حسابي"><img class="avatar" alt="" src="${esc(S.user.photoURL||"")}" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"></button><div data-go="account" title="حسابي" style="cursor:pointer"><b>${esc(S.user.displayName||"")}</b><span class="tiny">${myMember()?esc(mName(myMember())):"مش مربوط باسم"}</span></div><button class="btn icon ghost" data-act="logout" title="خروج">${icon("logout")}</button></div>
    </aside>
    <div class="mobile-top"><div class="brand"><div class="logo">${icon("home")}</div><div><b>${esc(h.name||"سكن")}</b><small>${esc(C.ROLES[role()])}${myMember()?" · "+esc(mName(myMember())):""}</small></div></div>
-     <div class="actions">${ready&&F("notifications")?`<button class="btn icon ghost bell" data-go="notifs" aria-label="الإشعارات">${icon("bell")}${unread()?`<span class="nav-badge">${unread()}</span>`:""}</button>`:""}<button class="btn icon ghost" data-act="theme" aria-label="تبديل الوضع">${icon(isDark()?"sun":"moon")}</button><img class="avatar" alt="" src="${esc(S.user.photoURL||"")}" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"></div></div>
+     <div class="actions">${ready&&F("notifications")?`<button class="btn icon ghost bell" data-go="notifs" aria-label="الإشعارات">${icon("bell")}${unread()?`<span class="nav-badge">${unread()}</span>`:""}</button>`:""}<button class="btn icon ghost" data-act="theme" aria-label="تبديل الوضع">${icon(isDark()?"sun":"moon")}</button><button class="avatar-btn" data-go="account" aria-label="حسابي"><img class="avatar" alt="" src="${esc(S.user.photoURL||"")}" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"></button></div></div>
    <main class="main"><div class="content" id="content">${ready?viewHtml():`<div class="skeleton"></div><div class="skeleton"></div>`}</div></main>
    <nav class="tabbar" aria-label="التنقل">
      ${tabs.map(([v,l,ic])=>{const b=badgeFor(v); return `<button data-go="${v}" ${S.view===v?'aria-current="page"':""}>${icon(ic)}<span>${l}</span>${b?`<span class="nav-badge">${b}</span>`:""}</button>`;}).join("")}
      <button data-act="more" ${moreActive?'aria-current="page"':""}>${icon("more")}<span>المزيد</span></button></nav>
    ${ready && canWrite() ? `<button class="fab" data-act="quick" aria-label="إضافة سريعة">${icon("plus")}</button>`:""}
   </div>`;
-  const hs=root.querySelector("#houseSel"); hs&&(hs.onchange=()=>openHouse(hs.value));
+  const hs=root.querySelector("#houseSel"); hs&&(hs.onchange=()=>openHouse(hs.value)); const ah=root.querySelector("#accHouse"); ah&&(ah.onchange=()=>openHouse(ah.value));
   if(ready) bindView();
 }
 function viewHtml(){
-  const V={booking:bookingView,prices:pricesView,jar:jarView,weekly:weeklyView,home,notifs,expenses,payments,loans,fund,shopping,chores,guests,board,polls,meters,deposits,contacts,members,stats,closing,activity,audit:auditView,settings};
+  const V={account,booking:bookingView,prices:pricesView,jar:jarView,weekly:weeklyView,home,notifs,expenses,payments,loans,fund,shopping,chores,guests,board,polls,meters,deposits,contacts,members,stats,closing,activity,audit:auditView,settings};
   const head=(t,s,tools="")=>`<div class="topbar"><div><h1>${t}</h1>${s?`<div class="sub">${s}</div>`:""}</div><div class="tools">${tools}</div></div>`;
   return (V[S.view]||home)(head);
 }
@@ -600,16 +600,67 @@ function contacts(head){
    <div class="actions"><button class="btn sm icon" data-copy="${esc(c.phone||"")}" data-msg="اتنسخ الرقم" title="نسخ">${icon("copy")}</button>${waPhone(c.phone)?`<a class="btn sm icon" href="https://wa.me/${waPhone(c.phone)}" target="_blank" rel="noopener noreferrer" title="واتساب">${icon("wa")}</a>`:""}${isAdmin()?`<button class="btn sm icon danger" data-act="delContact" data-id="${c.id}">${icon("trash")}</button>`:""}</div></div>`).join("")}</div>`:emptyBox("phone","مفيش أرقام","صاحب الشقة، البوّاب، السبّاك، الكهربائي…")}</section>
   <section class="card"><div class="card-head"><h2 class="h">قوانين السكن</h2>${isAdmin()?`<button class="btn sm" data-act="editRules">${icon("edit")} تعديل</button>`:""}</div>${S.house.rulesText?`<div class="note-text">${esc(S.house.rulesText)}</div>`:emptyBox("door","مفيش قوانين مكتوبة","مواعيد الهدوء، الضيوف، النضافة…")}</section></div>`;
 }
-function members(head){
-  const b=C.balances(data(),""), mine=myMember(), u=me();
-  const usersList=Object.entries(S.users);
-  return head("الأعضاء",`${active().length} ساكن`,isAdmin()?`<button class="btn primary" data-act="addMem">${icon("plus")} عضو</button><button class="btn" data-act="invite">${icon("key")} كود الدعوة</button>`:"")+linkBanner()+
-  `${mine&&canWrite()&&F("instapay")?`<section class="card"><div class="card-head"><h2 class="h">بيانات الدفع بتاعتي</h2></div><p class="sub" style="margin:0 0 12px">بتظهر للسكان جنب أي تحويل ليك. لينك إنستاباي من الأبلكيشن: «استلام أموال» ← «مشاركة رابط الدفع».</p>
+function myPayCard(){ const mine=myMember(), u=me();
+  return `${mine&&canWrite()&&F("instapay")?`<section class="card"><div class="card-head"><h2 class="h">بيانات الدفع بتاعتي</h2></div><p class="sub" style="margin:0 0 12px">بتظهر للسكان جنب أي تحويل ليك. لينك إنستاباي من الأبلكيشن: «استلام أموال» ← «مشاركة رابط الدفع».</p>
    <div class="form"><label class="f full">لينك إنستاباي<input id="myInsta" dir="ltr" value="${esc(u.instapay||"")}" placeholder="https://ipn.eg/S/..." maxlength="300"></label>
    <label class="f">عنوان إنستاباي<input id="myIpa" dir="ltr" value="${esc(u.ipa||"")}" placeholder="name@instapay" maxlength="60"></label>
    <label class="f">رقم المحفظة<input id="myWallet" dir="ltr" value="${esc(u.wallet||"")}" placeholder="01xxxxxxxxx" maxlength="20"></label>
    <label class="f">واتساب<input id="myPhone" dir="ltr" value="${esc(u.phone||"")}" placeholder="01xxxxxxxxx" maxlength="20"></label>
-   <div class="full actions"><button class="btn primary" data-act="saveMyPay">حفظ</button>${F("statement")?`<button class="btn" data-act="statement" data-id="${mine}">كشف حسابي</button>`:""}</div></div></section>`:""}
+   <div class="full actions"><button class="btn primary" data-act="saveMyPay">حفظ</button>${F("statement")?`<button class="btn" data-act="statement" data-id="${mine}">كشف حسابي</button>`:""}</div></div></section>`:""}`;
+}
+// «حسابي»: كل اللي يخصّك إنت كشخص — هيدر، أرقامك، تاريخ صرفك، تسوياتك، وإعداداتك في قايمة مرتّبة
+function myMonthStats(mine){
+  const d=data(), m=monthOf(today()); const by={}; const cats={}; let n=0;
+  for(const e of S.expenses){ const sh=C.shares(e,S.roster)[mine]||0; const mo=monthOf(e.date); if(sh) by[mo]=(by[mo]||0)+sh;
+    if(mo===m){ if(sh) cats[e.category||"تانية"]=(cats[e.category||"تانية"]||0)+sh; if(e.paidBy===mine) n++; } }
+  const bm=C.balances(d,m)[mine]||{paid:0,share:0,net:0};
+  const months=[]; const t=new Date(m+"-01T00:00:00"); for(let k=5;k>=0;k--){ const x=new Date(t.getFullYear(),t.getMonth()-k,1); const key=x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0"); months.push([key,r2(by[key]||0)]); }
+  const prev=months[4][1], cur=months[5][1];
+  return {m,bm,n,cats:Object.entries(cats).sort((a,b)=>b[1]-a[1]).slice(0,5),months,prev,cur};
+}
+function account(head){
+  const mine=myMember(), b=C.balances(data(),""), net=mine?(b[mine]?.net||0):0, perm=("Notification" in window)?Notification.permission:"unsupported";
+  const plan=mine?C.settlePlan(b).filter(p=>p.from===mine||p.to===mine):[];
+  const st=mine?myMonthStats(mine):null; const first=esc(((mine&&mName(mine))||S.user.displayName||"").split(" ")[0]);
+  const sw=on=>`<span class="sw-vis ${on?"on":""}" aria-hidden="true"></span>`;
+  const row=(ic,title,sub,right,attrs,cls="")=>`<button class="set-row ${cls}" ${attrs}><span class="set-ic">${icon(ic)}</span><span class="grow"><b>${title}</b>${sub?`<span class="tiny">${sub}</span>`:""}</span>${right||'<span class="chev" aria-hidden="true">‹</span>'}</button>`;
+  const pushOn=perm==="granted"&&pushOk(), devOk=pushOn&&S.pushKey&&me().push?.[S.pushKey];
+  const delta=st&&st.prev?Math.round((st.cur-st.prev)/st.prev*100):null;
+  const maxM=st?Math.max(1,...st.months.map(x=>x[1])):1, maxC=st&&st.cats.length?st.cats[0][1]:1;
+  return head("حسابي","")+`
+  <section class="acc-hero">
+    <div class="acc-top"><img class="avatar big" alt="" src="${esc(S.user.photoURL||"")}" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">
+      <div class="grow"><span class="acc-hi">أهلًا ${first} 👋</span><b class="acc-name">${esc(S.user.displayName||"")}</b><span class="acc-mail" dir="ltr">${esc(S.user.email||"")}</span></div></div>
+    <div class="acc-chips"><span>${esc(C.ROLES[role()])}</span><span>${mine?"باسم "+esc(mName(mine)):"مش مربوط باسم"}</span><span>${icon("home")} ${esc(S.house?.name||"")}</span></div>
+    ${mine?`<div class="acc-bal"><span class="tiny">رصيدك الكلّي</span><b class="num">${money(Math.abs(net))}</b><span class="acc-state ${net>0.009?"pos":net<-0.009?"neg":""}">${net>0.009?"ليك فلوس عند الناس":net<-0.009?"عليك فلوس":"متصفّي مع الكل ✨"}</span></div>
+    <div class="acc-qa">${F("statement")?`<button data-act="statement" data-id="${mine}">${icon("receipt")}<span>كشف حسابي</span></button>`:""}${canWrite()?`<button data-act="addExp">${icon("plus")}<span>مصروف</span></button>`:""}${canWrite()&&F("payments")?`<button data-act="addPay">${icon("swap")}<span>تحويل</span></button>`:""}${navItems().some(i=>i[0]==="notifs")?`<button data-go="notifs">${icon("bell")}<span>التنبيهات</span></button>`:""}</div>`:""}
+  </section>
+  ${linkBanner()}
+  ${st?`<section class="card"><div class="card-head"><h2 class="h">${icon("chart")} شهرك — ${esc(C.monthName(st.m))}</h2>${delta!==null?`<span class="chip ${delta>0?"neg":"pos"}">${delta>0?"↑":"↓"} ${Math.abs(delta)}% عن اللي فات</span>`:""}</div>
+    <div class="acc-stats">
+      <div><span class="tiny">نصيبي</span><b class="num">${money(st.bm.share)}</b></div>
+      <div><span class="tiny">دفعت من جيبي</span><b class="num">${money(st.bm.paid)}</b></div>
+      <div><span class="tiny">مصاريف سجّلتها</span><b class="num">${st.n}</b></div>
+      <div><span class="tiny">صافي الشهر</span><b class="num ${st.bm.net>0.009?"pos":st.bm.net<-0.009?"neg":""}">${st.bm.net>0.009?"+":st.bm.net<-0.009?"−":""}${money(Math.abs(st.bm.net))}</b></div></div>
+    <div class="acc-chart">${st.months.map(([k,v],i)=>`<div class="col ${i===5?"cur":""}" title="${esc(C.monthName(k))}: ${money(v)}"><span class="v">${v?Math.round(v):""}</span><i style="height:${Math.max(4,v/maxM*100)}%"></i><span class="k">${esc(C.monthName(k).split(" ")[0])}</span></div>`).join("")}</div>
+    ${st.cats.length?`<div class="acc-cats"><span class="tiny">نصيبي الشهر ده رايح فين</span>${st.cats.map(([c,v])=>`<div class="ac-row"><span>${esc(c)}</span><i><u style="width:${v/maxC*100}%"></u></i><b class="num">${money(v)}</b></div>`).join("")}</div>`:""}</section>`:""}
+  ${plan.length?`<section class="card"><div class="card-head"><h2 class="h">${icon("swap")} تسوياتي</h2><span class="tiny">${plan.length} ${plan.length>2?"تسويات":"تسوية"}</span></div><div class="list">${plan.map(settleCard).join("")}</div></section>`:""}
+  ${myPayCard()}
+  <section class="card set-group"><h2 class="h set-h">الإعدادات</h2>
+    ${F("notifications")?(pushOn?row("bell","إشعارات الموبايل",devOk?"الجهاز ده مسجّل ✅":"بيسجّل الجهاز…",`<span class="chip pos">شغّالة</span>`,'data-act="pushTest" title="جرّب"'):perm==="denied"?row("bell","إشعارات الموبايل","مقفولة من المتصفح — افتحها من إعدادات الموقع",`<span class="chip neg">مقفولة</span>`,"disabled"):perm==="unsupported"?row("bell","إشعارات الموبايل",canInstall()?"ثبّت التطبيق الأول":"المتصفح مش بيدعمها",`<span class="chip">غير متاحة</span>`,canInstall()?'data-act="installApp"':"disabled"):row("bell","فعّل الإشعارات","توصلك حتى والموقع مقفول","",'data-act="enableNotif"')):""}
+    ${F("notifications")&&pushOn?`<details class="set-more"><summary>${icon("gear")} اختار الإشعارات اللي توصلك</summary><div class="np-list">${PUSH_TYPES.map(([k,l])=>`<label class="toggle"><span class="grow">${l}</span><span class="switch"><input type="checkbox" data-np="${k}" ${me().notifPrefs?.[k]!==false?"checked":""}><span></span></span></label>`).join("")}</div><button class="btn sm" data-act="pushTest" style="margin-top:8px">${icon("bell")} ابعت إشعار تجربة</button></details>`:""}
+    ${row(isDark()?"moon":"sun","الوضع الغامق",isDark()?"شغّال":"مقفول",sw(isDark()),'data-act="theme"')}
+    ${canInstall()?row("download","ثبّت التطبيق","أيقونة على الشاشة الرئيسية زي أي أبلكيشن","",'data-act="installApp"'):""}
+    ${Object.keys(S.memberships).length>1?`<label class="set-row"><span class="set-ic">${icon("home")}</span><span class="grow"><b>السكن الحالي</b><span class="tiny">بدّل بين السكنات</span></span><select id="accHouse" class="set-sel">${Object.entries(S.memberships).map(([id,n])=>`<option value="${id}" ${id===S.hid?"selected":""}>${esc(n)}</option>`).join("")}</select></label>`:""}
+    ${row("plus","سكن جديد أو انضم بكود","","",'data-act="newHouse"')}
+    ${row("logout","تسجيل خروج","",`<span></span>`,'data-act="logout"',"danger")}
+  </section>`;
+}
+function members(head){
+  const b=C.balances(data(),""), mine=myMember(), u=me();
+  const usersList=Object.entries(S.users);
+  return head("الأعضاء",`${active().length} ساكن`,isAdmin()?`<button class="btn primary" data-act="addMem">${icon("plus")} عضو</button><button class="btn" data-act="invite">${icon("key")} كود الدعوة</button>`:"")+linkBanner()+
+  `${myPayCard()}
   <section class="card"><div class="card-head"><h2 class="h">سكان الشقة</h2></div>${S.roster.length?`<div class="list">${S.roster.map(m=>{ const x=b[m.id]||{net:0}; const pi=payInfo(m.id); const showBal=PM("seeAll")||isAdmin()||m.id===mine;
     return `<div class="row-item"><div class="ic-round ${m.active===false?"":"acc"}">${icon("users")}</div><div class="grow"><b>${esc(m.name)} ${m.id===mine?'<span class="chip acc">انت</span>':""}</b><div class="tiny">${m.active===false?"ساب السكن":"ساكن"}${m.room?" · "+esc(m.room):""} · وزن ${+m.weight||1}${uidOf(m.id)?" · مربوط بحساب":""}</div>
     <div class="actions" style="margin-top:4px">${F("instapay")&&pi.instapay?`<a class="chip ins" href="${esc(pi.instapay)}" target="_blank" rel="noopener noreferrer">إنستاباي ↗</a>`:""}${F("instapay")&&pi.ipa?`<button class="chip ins" data-copy="${esc(pi.ipa)}">${esc(pi.ipa)}</button>`:""}</div></div>
@@ -1426,10 +1477,13 @@ function quickSheet(){
 }
 function moreSheet(){
   const tabs=["home","expenses","payments","members"]; const rest=navItems().filter(i=>!tabs.includes(i[0]));
-  modal(`<h3>كل الأقسام<button class="btn icon ghost" data-close>${icon("x")}</button></h3><div class="sheet-grid">${rest.map(([v,l,ic])=>`<button data-gv="${v}"><span class="ic-round acc">${icon(ic)}</span>${l}${badgeFor(v)?` <span class="chip neg">${badgeFor(v)}</span>`:""}</button>`).join("")}
+  modal(`<h3>كل الأقسام<button class="btn icon ghost" data-close>${icon("x")}</button></h3>
+   <button class="acc-row" data-gv="account"><img class="avatar" alt="" src="${esc(S.user.photoURL||"")}" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"><span class="grow"><b>حسابي</b><span class="tiny">${esc(S.user.displayName||"")}${myMember()?" · "+esc(mName(myMember())):""} — بياناتك والدفع والإشعارات</span></span><span aria-hidden="true">‹</span></button>
+   <div class="sheet-grid">${rest.map(([v,l,ic])=>`<button data-gv="${v}"><span class="ic-round acc">${icon(ic)}</span>${l}${badgeFor(v)?` <span class="chip neg">${badgeFor(v)}</span>`:""}</button>`).join("")}
    <button data-gv="@new"><span class="ic-round">${icon("plus")}</span>سكن جديد أو انضم بكود</button>
    <button data-gv="@logout"><span class="ic-round">${icon("logout")}</span>خروج</button></div>
    ${Object.keys(S.memberships).length>1?`<label class="f" style="margin-top:14px">تبديل السكن<select id="hsM">${Object.entries(S.memberships).map(([id,n])=>`<option value="${id}" ${id===S.hid?"selected":""}>${esc(n)}</option>`).join("")}</select></label>`:""}`,ov=>{
+    ov.querySelector(".acc-row").onclick=()=>go("account");
     ov.querySelector(".sheet-grid").onclick=e=>{ const b=e.target.closest("[data-gv]"); if(!b) return; if(b.dataset.gv==="@logout"){ closeModal(); return signOut(auth); } if(b.dataset.gv==="@new"){ closeModal(); return renderNoHouse(); } go(b.dataset.gv); };
     const hs=ov.querySelector("#hsM"); hs&&(hs.onchange=()=>{ closeModal(); openHouse(hs.value); }); });
 }
