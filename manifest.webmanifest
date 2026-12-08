@@ -38,6 +38,42 @@
           "type": "image/png"
         }
       ]
+    },
+    {
+      "name": "تسجيل تحويل",
+      "short_name": "تحويل",
+      "url": "./?go=pay",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "مين ليه ومين عليه",
+      "short_name": "التسويات",
+      "url": "./?go=payments",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "حسابي",
+      "short_name": "حسابي",
+      "url": "./?go=account",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ],
   "share_target": {

@@ -7,10 +7,10 @@ const { esc, r2, today, monthOf, monthName, iso, fmtDT, safeUrl, waPhone, icon, 
 
 const root = document.getElementById("root");
 // فتح «مصروف سريع» مباشرة: من اختصار الأيقونة (?quick=1) أو #quick أو من «مشاركة» رسالة للتطبيق
-let pendingFast=null;
-{ const qs=new URLSearchParams(location.search); const shared=[qs.get("title"),qs.get("text"),qs.get("url")].filter(Boolean).join("\n").trim();
+let pendingFast=null, pendingGo=null;
+{ const qs=new URLSearchParams(location.search); pendingGo=qs.get("go"); const shared=[qs.get("title"),qs.get("text"),qs.get("url")].filter(Boolean).join("\n").trim();
   if(shared) pendingFast={text:shared}; else if(qs.has("quick")||location.hash==="#quick") pendingFast={text:""};
-  if(pendingFast) history.replaceState(null,"",location.pathname); }
+  if(pendingFast||pendingGo) history.replaceState(null,"",location.pathname); }
 const configured = firebaseConfig && firebaseConfig.apiKey && !/PASTE|ضع/i.test(firebaseConfig.apiKey);
 
 /* ---------------- theme ---------------- */
@@ -365,7 +365,8 @@ function openHouse(hid){
   const sorters={roster:(a,b)=>(a.order??0)-(b.order??0)};
   ["roster","expenses","payments","fund","shopping","chores","notes","polls","meters","items","contacts","guests","loans","closings","prices","jar","bookings","claims"].forEach(k=>
     S.unsubs.push(onSnapshot(collection(db,"houses",hid,k), s=>{ S[k]=s.docs.map(d=>({id:d.id,...d.data()})); sorters[k]&&S[k].sort(sorters[k]); done(k); }, err(k))));
-  S.unsubs.push(onSnapshot(query(collection(db,"houses",hid,"audit"),orderBy("at","desc"),limit(300)), s=>{ S.audit=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.at||"").localeCompare(a.at||"")); done("audit"); }, err("audit")));
+  // سجل التعديلات بيتحمّل لما تفتح صفحته بس (كان بيقرا لحد 300 مستند مع كل فتحة للموقع)
+  S.audit=[]; S.auditSub=null;
 }
 async function leaveLocal(hid){ try{ await setDoc(doc(db,"memberships",S.user.uid),{houses:{[hid]:deleteField()}},{merge:true}); }catch(_){} if(S.hid===hid){ S.hid=null; } }
 let raf=0; function schedule(){ cancelAnimationFrame(raf); raf=requestAnimationFrame(()=>{ render(); afterData(); }); }
@@ -432,7 +433,10 @@ const NAV=[
   ["members","الأعضاء","users",null],["stats","الإحصائيات","chart","stats"],["closing","قفل الشهر","file","closing"],["activity","النشاط","clock","activity"],["audit","سجل التعديلات","history","audit"],["settings","الإدارة","gear","@admin"],["super","لوحة السوبر","shield","@super"]];
 const navItems = () => NAV.filter(([, , , f])=> f===null || (f==="@super"?isSuper():f==="@admin"?isAdmin():F(f)));
 function badgeFor(v){ if(v==="notifs") return unread(); if(v==="loans") return F("loans")?pendingLoans().length:0; if(v==="payments") return pendingForMe().length; if(v==="shopping") return S.shopping.filter(x=>!x.bought).length; if(v==="fund") return pendingFund().length; return 0; }
-function go(v){ if(v==="notifs"&&F("notifications")&&S.user){ S.seenBefore=me().seenAt||""; updateDoc(H("users",S.user.uid),{seenAt:iso()}).catch(()=>{}); } S.view=v; closeModal(); render(); window.scrollTo({top:0}); }
+function auditListen(){ if(S.auditSub||!S.hid) return; const hid=S.hid;
+  S.auditSub=onSnapshot(query(collection(db,"houses",hid,"audit"),orderBy("at","desc"),limit(300)), s=>{ if(S.hid!==hid) return; S.audit=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.at||"").localeCompare(a.at||"")); S.loaded.audit=true; schedule(); }, e=>console.warn("audit",e));
+  S.unsubs.push(()=>{ S.auditSub=null; }); S.unsubs.push(S.auditSub); }
+function go(v){ if(v==="audit") auditListen(); if(v==="notifs"&&F("notifications")&&S.user){ S.seenBefore=me().seenAt||""; updateDoc(H("users",S.user.uid),{seenAt:iso()}).catch(()=>{}); } S.view=v; closeModal(); render(); window.scrollTo({top:0}); }
 
 /* ---------------- render ---------------- */
 function render(){
@@ -631,7 +635,7 @@ function payments(head){
   const mine=myMember(), plan=C.settlePlan(C.balances(data(),""));
   const visible=p=>PM("seeAll")||isAdmin()||p.from===mine||p.to===mine;
   const list=S.payments.filter(p=>(!S.f.month||monthOf(p.date)===S.f.month)&&visible(p)).sort((a,b)=>(b.date||"").localeCompare(a.date||"")||(b.createdAt||"").localeCompare(a.createdAt||""));
-  return head("التسويات",PM("payConfirm")?"الدفعة اللي يسجّلها الدافع بتستنى تأكيد المستلم":"",canAddExp()?`<button class="btn primary" data-act="addPay">${icon("plus")} دفعة</button>`:"")+linkBanner()+
+  return head("التسويات",PM("payConfirm")?"الدفعة اللي يسجّلها الدافع بتستنى تأكيد المستلم":"",`<button class="btn" data-act="monthImg">${icon("wa")} صورة للجروب</button>`+(canAddExp()?`<button class="btn primary" data-act="addPay">${icon("plus")} دفعة</button>`:""))+linkBanner()+
   `${PM("seeAll")||isAdmin()?`<section class="card"><div class="card-head"><h2 class="h">مين ليه ومين عليه</h2><span class="tiny">اضغط الاسم لكشف الحساب</span></div>${balBars(C.balances(data(),""))}</section>`:""}
   <section class="card"><div class="card-head"><h2 class="h">المطلوب دلوقتي</h2></div><div class="settle">${plan.filter(visible).length?plan.filter(visible).map(settleCard).join(""):emptyBox("check","مفيش تحويلات مطلوبة")}</div></section>
   <section class="card"><div class="card-head"><h2 class="h">سجل الدفعات</h2><select id="fMonth" style="max-width:200px">${monthOptions(S.f.month)}</select></div>
@@ -796,6 +800,14 @@ async function bulkDel(refs,label){
   let n=0; for(let i=0;i<refs.length;i+=400){ const b=writeBatch(db); refs.slice(i,i+400).forEach(r=>b.delete(r)); await b.commit(); n+=Math.min(400,refs.length-i); }
   await audit("cleanup",{col:"house",id:S.hid},null,{what:label,count:n}); toast(`اتمسح ${n.toLocaleString("ar-EG")} — ${label}`); S.sup=null; superScan();
 }
+// تنبيه للسوبر لو المساحة قرّبت من الحد المجاني (التقدير من الداتا المحمّلة؛ القراءات اليومية مش متاحة للموقع نفسه)
+async function usageWatch(){
+  if(S.usageChecked||!isSuper()||!BK_COLS.every(k=>S.loaded[k])) return; S.usageChecked=true;
+  const est=BK_COLS.reduce((a,k)=>a+JSON.stringify(S[k]||[]).length,0)*1.4+(S.house.backups||[]).reduce((a,x)=>a+(+x.size||0),0);
+  const pct=est/FREE.store*100, lvl=pct>=90?90:pct>=70?70:pct>=50?50:0; if(!lvl) return;
+  try{ await fbSet(H("audit",`usage_${lvl}_${monthOf(today())}`),{at:iso(),uid:S.user.uid,action:"notify",col:"usage",refId:String(lvl),before:null,after:{pct:Math.round(pct)}}); }catch(_){ return; }
+  pushSend([S.user.uid],`⚠️ المساحة وصلت ${Math.round(pct)}٪`,`الداتا قرّبت من الـ 1 جيجا المجانية — افتح لوحة السوبر ونضّف (صور الإيصالات القديمة أول حاجة).`,"super","admin");
+}
 function superView(head){
   if(!isSuper()) return head("لوحة السوبر أدمن","")+emptyBox("lock","اللوحة دي للسوبر أدمن بس","");
   const sz=k=>JSON.stringify(S[k]||[]).length;
@@ -821,7 +833,7 @@ function superView(head){
   </section>
   <section class="card"><div class="card-head"><h2 class="h">${icon("chart")} الحدود المجانية لـ Firebase</h2><a class="btn sm" href="${fb}/usage" target="_blank" rel="noopener">الاستهلاك الفعلي ‹</a></div>
     <div class="sup-limits"><div><span class="tiny">المساحة</span><b>1 جيجا</b></div><div><span class="tiny">قراءات/يوم</span><b>٥٠ ألف</b></div><div><span class="tiny">كتابات/يوم</span><b>٢٠ ألف</b></div><div><span class="tiny">مسح/يوم</span><b>٢٠ ألف</b></div></div>
-    <p class="tiny" style="margin:10px 0 0">العدّاد اليومي بيتصفّر الساعة 10 الصبح بتوقيت مصر تقريبًا. الأرقام الدقيقة في صفحة Usage.</p></section>
+    <p class="tiny" style="margin:10px 0 0">العدّاد اليومي بيتصفّر الساعة 10 الصبح بتوقيت مصر تقريبًا. القراءات اليومية الدقيقة في صفحة Usage (زرار «الاستهلاك الفعلي»). لو المساحة عدّت 50٪ أو 70٪ أو 90٪ هيوصلك إشعار.</p></section>
   <section class="card"><div class="card-head"><h2 class="h">${icon("file")} الداتا بالتفصيل</h2><span class="tiny">${sc?"آخر حساب "+esc(fmtDT(sc.at)):""}</span></div>
     <div class="sup-cols">${cols.filter(c=>c[1]>0).sort((a,b)=>b[2]-a[2]).map(([k,n,b])=>`<div class="sup-col"><span class="nm">${esc(SUP_AR[k]||k)}</span><i><u style="width:${Math.max(1.5,b/mx*100)}%"></u></i><span class="n">${n.toLocaleString("ar-EG")}</span><span class="b">${kb(b)}</span></div>`).join("")}</div></section>
   <section class="card"><div class="card-head"><h2 class="h">${icon("shield")} النسخ الاحتياطية</h2><div class="actions"><button class="btn sm primary" data-act="backupNow">${icon("plus")} نسخة دلوقتي</button><button class="btn sm" data-act="backup">${icon("download")} نزّل JSON</button></div></div>
@@ -1209,7 +1221,9 @@ function autoRecurring(){
     setDoc(H("expenses",id),{title:r.title,amount:r2(r.amount),category:r.category,paidBy:r.paidBy,date,month:m,split:{mode:r.mode,members:active().map(x=>x.id)},note:"بند شهري ثابت — اتضاف تلقائيًا",recurring:true,receiptId:null,createdBy:S.user.uid,createdAt:iso()})
       .then(()=>toast(`اتضاف «${r.title}» تلقائيًا`)).catch(e=>console.warn(e)); }
 }
-function afterData(){ if(!S.user||!S.hid||!S.house) return; if(!["house","users","roster","expenses","payments"].every(k=>S.loaded[k])) return; autoRecurring(); billReminders(); debtNudges(); rentReminders(); monthlyStatement(); setTimeout(()=>pollPopup(),1200); if(!S.pushTried&&pushOk()&&Notification.permission==="granted"){ S.pushTried=true; pushSubscribe().then(()=>{ if(S.view==="notifs") render(); }); } sysNotify(); touchActive(); syncClaims();
+function afterData(){ if(!S.user||!S.hid||!S.house) return; if(!["house","users","roster","expenses","payments"].every(k=>S.loaded[k])) return; autoRecurring(); billReminders(); debtNudges(); rentReminders(); usageWatch(); monthlyStatement(); setTimeout(()=>pollPopup(),1200); if(!S.pushTried&&pushOk()&&Notification.permission==="granted"){ S.pushTried=true; pushSubscribe().then(()=>{ if(S.view==="notifs") render(); }); } sysNotify(); touchActive(); syncClaims();
+  if(pendingGo&&!document.querySelector("#modalRoot .overlay")){ const g=pendingGo; pendingGo=null;
+    if(g==="pay"){ if(F("payments")&&canWrite()) payModal(); } else if(g==="exp"){ if(canAddExp()) expModal(); } else if(g==="img"){ shareMonthImg(); } else if(navItems().some(i=>i[0]===g)||g==="account") go(g); }
   if(pendingFast&&!document.querySelector("#modalRoot .overlay")){ const p=pendingFast; pendingFast=null; fastExp(p.text); } autoBackup(false); }
 /* ربط الحساب باسم ساكن — الاسم بيتحجز في claims في نفس العملية (القواعد بتمنع الانتحال) */
 const claimOf = mid => (S.claims||[]).find(c=>c.id===mid);
@@ -1312,7 +1326,7 @@ const FIELD_AR={price:"السعر",shop:"المحل",unit:"الوحدة",jarCfg:
 function fmtVal(k,v){ if(v==null||v==="") return "—"; if(["paidBy","from","to","memberId","hostId","addedBy","boughtBy"].includes(k)) return mName(v); if(k==="amount"||k==="deposit") return money(v);
   if(k==="split") return v.mode==="custom"?Object.entries(v.custom||{}).map(([a,b])=>`${mName(a)}: ${b}`).join("، "):(v.members||[]).map(mName).join("، ");
   if(k==="role") return C.ROLES[v]||v; if(k==="status") return v==="pending"?"مستنية تأكيد":"مؤكدة"; if(typeof v==="boolean") return v?"أيوه":"لأ"; if(Array.isArray(v)) return v.map(x=>x&&typeof x==="object"?(x.title||x.name||x.month||"بند"):x).join("، ")||"—"; if(typeof v==="object") return JSON.stringify(v).slice(0,80); return String(v); }
-function auditView(head){
+function auditView(head){ auditListen(); if(!S.loaded.audit) return head("سجل التعديلات","")+`<section class="card">${emptyBox("history","بيحمّل السجل…","")}</section>`;
   const who=uid=>{ const u=S.users[uid]; return u?(u.memberId?mName(u.memberId):(u.name||"مستخدم")):"حد خرج من السكن"; };
   const skip=new Set(["createdBy","createdAt","updatedAt","updatedBy","confirmedAt","confirmedBy","month","receiptId","order","log","votes","joinedAt","photo","email","boughtByUid","boughtAt","expenseId","joinCode"]);
   const gp=(o,k)=>k.split(".").reduce((x,p)=>x==null?undefined:x[p],o);
@@ -1674,6 +1688,41 @@ function moreSheet(){
     ov.querySelector(".sheet-grid").onclick=e=>{ const b=e.target.closest("[data-gv]"); if(!b) return; if(b.dataset.gv==="@logout"){ closeModal(); return signOut(auth); } if(b.dataset.gv==="@new"){ closeModal(); return renderNoHouse(); } go(b.dataset.gv); };
     const hs=ov.querySelector("#hsM"); hs&&(hs.onchange=()=>{ closeModal(); openHouse(hs.value); }); });
 }
+/* ---------------- كشف الشهر صورة للواتساب ----------------
+   بيرسم كارت على canvas (مين ليه ومين عليه + التسويات) ويشاركه كصورة؛ لو المشاركة مش متاحة بينزّله PNG. */
+async function shareMonthImg(){
+  try{ await document.fonts?.ready; }catch(_){}
+  const b=C.balances(data(),""), plan=C.settlePlan(b), m=monthOf(today());
+  const tot=S.expenses.filter(e=>monthOf(e.date)===m).reduce((a,e)=>a+(+e.amount||0),0);
+  const ppl=active().map(x=>({n:x.name,v:b[x.id]?.net||0})).sort((a,c)=>c.v-a.v);
+  const W=1080, rowH=78, H=430+ppl.length*rowH+(plan.length?110+plan.length*66:60)+170;
+  const cv=document.createElement("canvas"); cv.width=W; cv.height=H; const g=cv.getContext("2d"); g.direction="rtl";
+  const D='"Readex Pro","IBM Plex Sans Arabic",sans-serif', B='"IBM Plex Sans Arabic",sans-serif';
+  const rr=(x,y,w,h,r)=>{ g.beginPath(); g.roundRect?g.roundRect(x,y,w,h,r):g.rect(x,y,w,h); };
+  g.fillStyle="#0a0f15"; g.fillRect(0,0,W,H);
+  const gr=g.createLinearGradient(0,0,W,360); gr.addColorStop(0,"#0b8f86"); gr.addColorStop(1,"#1d4ed8"); g.fillStyle=gr; rr(40,40,W-80,330,40); g.fill();
+  g.fillStyle="rgba(255,255,255,.08)"; g.beginPath(); g.arc(W-60,360,190,0,7); g.fill();
+  g.textAlign="right"; g.fillStyle="#fff";
+  g.font=`600 34px ${B}`; g.globalAlpha=.85; g.fillText("🏠 "+(S.house.name||"سكن"),W-90,110); g.globalAlpha=1;
+  g.font=`700 64px ${D}`; g.fillText("حسابات "+monthName(m),W-90,195);
+  g.font=`500 36px ${B}`; g.globalAlpha=.9; g.fillText(`مصاريف الشهر: ${money(tot)}`,W-90,265); g.fillText(`${active().length} أفراد · ${today()}`,W-90,320); g.globalAlpha=1;
+  let y=430; g.font=`700 40px ${D}`; g.fillStyle="#e6edf5"; g.fillText("مين ليه ومين عليه",W-60,y); y+=30;
+  const mx=Math.max(1,...ppl.map(p=>Math.abs(p.v)));
+  for(const p of ppl){ y+=rowH; const pos=p.v>0.009, neg=p.v<-0.009;
+    g.fillStyle="#121a23"; rr(40,y-58,W-80,rowH-12,22); g.fill();
+    g.fillStyle=pos?"rgba(21,128,61,.35)":neg?"rgba(194,65,12,.35)":"rgba(255,255,255,.08)"; rr(40,y-58,Math.max(28,(W-80)*Math.abs(p.v)/mx*.55),rowH-12,22); g.fill();
+    g.textAlign="right"; g.fillStyle="#e6edf5"; g.font=`600 36px ${B}`; g.fillText(p.n,W-70,y-8);
+    g.textAlign="left"; g.font=`700 36px ${D}`; g.fillStyle=pos?"#4ade80":neg?"#fb923c":"#98a2b3"; g.fillText(pos?`ليه ${money(p.v)}`:neg?`عليه ${money(-p.v)}`:"متصفّي ✓",70,y-8); }
+  y+=90; g.textAlign="right"; g.fillStyle="#e6edf5"; g.font=`700 40px ${D}`;
+  if(plan.length){ g.fillText("التسويات المطلوبة",W-60,y); y+=20;
+    for(const p of plan){ y+=66; g.font=`500 34px ${B}`; g.fillStyle="#c9d3df"; g.textAlign="right"; g.fillText(`${mName(p.from)}  ←  ${mName(p.to)}`,W-70,y); g.textAlign="left"; g.font=`700 34px ${D}`; g.fillStyle="#fff"; g.fillText(money(p.amount),70,y); } }
+  else { g.fillText("الكل متصفّي 🎉",W-60,y); }
+  g.textAlign="center"; g.font=`500 28px ${B}`; g.fillStyle="#667085"; g.fillText("اتعمل من «سكن» · "+new URL("./",document.baseURI).host+new URL("./",document.baseURI).pathname,W/2,H-50);
+  const blob=await new Promise(r=>cv.toBlob(r,"image/png")); const name=`sakan-${m}.png`;
+  const file=new File([blob],name,{type:"image/png"});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){ try{ await navigator.share({files:[file],title:"حسابات "+monthName(m),text:`حسابات ${S.house.name||"السكن"} — ${monthName(m)}`}); return; }catch(e){ if(e.name==="AbortError") return; } }
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },1500); toast("اتنزّلت الصورة — ابعتها في الجروب");
+}
 function summaryText(){
   const m=monthOf(today()), b=C.balances(data(),""), plan=C.settlePlan(b);
   const tot=S.expenses.filter(e=>monthOf(e.date)===m).reduce((a,e)=>a+(+e.amount||0),0);
@@ -1771,6 +1820,7 @@ function handle(a,b={dataset:{}}){
     case "confirmPay": return run(()=>updateDoc(H("payments",id),{status:"confirmed",confirmedAt:iso(),confirmedBy:S.user.uid}),"اتأكدت");
     case "rejectPay": return confirmBox("الدفعة ما وصلتكش؟","شيلها",()=>run(()=>deleteDoc(H("payments",id)),"اتشالت"),"هتتشال من السجل والرصيد مش هيتغيّر.");
     case "statement": return statementModal(id);
+    case "monthImg": return shareMonthImg();
     case "summary": { const t=summaryText(); return modal(`<h3>ملخص الشهر<button class="btn icon ghost" data-close>${icon("x")}</button></h3><textarea rows="12" readonly>${esc(t)}</textarea><div class="mfoot"><button class="btn primary" data-copy="${esc(t)}">${icon("copy")} نسخ</button><a class="btn" href="https://wa.me/?text=${encodeURIComponent(t)}" target="_blank" rel="noopener noreferrer">${icon("wa")} واتساب</a></div>`); }
     case "addMem": return memModal();
     case "editMem": return M&&memModal(M);
