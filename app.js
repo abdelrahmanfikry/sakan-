@@ -106,7 +106,7 @@ async function pushSubscribe(){
 }
 const subsOf = uid => Object.values(S.users[uid]?.push||{}).filter(v=>v?.endpoint&&v.keys).map(v=>({endpoint:v.endpoint,keys:v.keys}));
 // أنواع الإشعارات — كل ساكن يقدر يقفل أي نوع من صفحة الإشعارات (notifPrefs.<نوع> = false)
-const PUSH_TYPES=[["exp","🧾 مصروف جديد عليّ فيه نصيب"],["pay","💸 التحويلات (وصلك / اتسجّل / اتأكد)"],["remind","⏰ تذكير بالتسوية"],["monthly","📋 كشف حساب أول الشهر"],["bills","🏠 الفواتير الثابتة (قبلها بيوم ويومها)"],["budget","⚠️ الميزانية قربت تخلص / خلصت"],["admin","📣 رسايل المدير"]];
+const PUSH_TYPES=[["exp","🧾 مصروف جديد عليّ فيه نصيب"],["pay","💸 التحويلات (وصلك / اتسجّل / اتأكد)"],["remind","⏰ تذكير بالتسوية"],["monthly","📋 كشف حساب أول الشهر"],["bills","🏠 الفواتير الثابتة (قبلها بيوم ويومها)"],["budget","⚠️ الميزانية قربت تخلص / خلصت"],["poll","🗳 تصويت جديد"],["admin","📣 رسايل المدير"]];
 const wants=(u,type)=>!type||S.users[u]?.notifPrefs?.[type]!==false;
 async function pushSend(uids,title,body,go,type){
   const subs=[...new Set(uids)].filter(u=>u&&(u!==S.user?.uid||go==="__self")&&wants(u,type)).flatMap(subsOf);
@@ -202,6 +202,8 @@ function pushHook(col,d,before,newId){
       pushSend([uidOf(d.to)],`💸 وصلك تحويل`,`${mName(d.from)} حوّلك ${money(d.amount)} — اتسجّل في الحسابات`,"payments","pay");
       pushSend([uidOf(d.from)],`✅ تحويلك اتسجّل`,`اتسجّل إنك حوّلت ${money(d.amount)} لـ ${mName(d.to)}`,"payments","pay");
     }
+    if(col==="polls"&&!before)
+      pushSend(Object.keys(S.users),`🗳 تصويت جديد`,`${String(d.question||"").slice(0,90)} — ادخل صوّت`,"home","poll");
     if(col==="payments"&&!before&&d.status==="pending")
       pushSend([uidOf(d.to)],`💸 تحويل مستني تأكيدك`,`${mName(d.from)} بيقول إنه حوّلك ${money(d.amount)} — أكّد لو وصل`,"payments","pay");
     if(col==="payments"&&before&&before.status==="pending"&&d.status==="confirmed")
@@ -451,15 +453,37 @@ function home(head){
   const heroLbl = mine ? (myNet>0.009?"ليك عند السكن":myNet<-0.009?"عليك للسكن":"حسابك متصفّي") : `مصاريف ${monthName(m)}`;
   return `${installCard()}${linkBanner()}
   <section class="hero"><div class="l">${heroLbl}</div><div class="big num">${money(heroVal)}</div>
-    <div class="row"><span class="pill">مصاريف ${esc(monthName(m))} ${money(totM)}</span>${fundBal!==null?`<span class="pill">الصندوق ${money(fundBal)}</span>`:""}${openPolls?`<span class="pill">${openPolls} تصويت مستني صوتك</span>`:""}</div>
+    <div class="row"><span class="pill">مصاريف ${esc(monthName(m))} ${money(totM)}</span>${fundBal!==null?`<span class="pill">الصندوق ${money(fundBal)}</span>`:""}${openPolls?`<button class="pill pill-btn" data-act="openPoll">🗳 ${openPolls} تصويت مستني صوتك</button>`:""}</div>
     <div class="row">${canAddExp()?`<button class="btn" data-act="addExp">${icon("plus")} مصروف</button>`:""}${mine&&F("statement")?`<button class="btn ghost" data-act="statement" data-id="${mine}">${icon("receipt")} كشف حسابي</button>`:""}</div></section>
   ${alerts.length?`<section class="card"><div class="card-head"><h2 class="h">محتاج انتباهك</h2><span class="chip neg">${alerts.length}</span></div><div class="list">${alerts.join("")}</div></section>`:""}
+  ${homePolls()}
   ${homeBook()}
   ${homeJar()}
   ${F("weekly")&&["5","6"].includes(String(new Date().getDay()))?`<section class="card"><div class="row-item" style="border:0;padding:0"><div class="ic-round acc">${icon("sparkle")}</div><div class="grow"><b>تقرير الأسبوع جاهز 😄</b><div class="tiny">مين شايل السكن ومين نايم في العسل — ابعته للجروب</div></div><button class="btn sm primary" data-go="weekly">افتحه</button></div></section>`:""}
   ${F("payments")?`<section class="card"><div class="card-head"><h2 class="h">تحويلاتك</h2><button class="btn sm ghost" data-go="payments">كل التسويات</button></div>${myPlan.length?`<div class="settle">${myPlan.map(settleCard).join("")}</div>`:emptyBox("check",mine?"مفيش عليك ولا ليك تحويلات":"اختار اسمك علشان تشوف تحويلاتك")}</section>`:""}
   ${turns.length?`<section class="card"><div class="card-head"><h2 class="h">دورك</h2><button class="btn sm ghost" data-go="chores">الكل</button></div><div class="list">${turns.map(({c,t})=>`<div class="row-item"><div class="ic-round acc">${icon("broom")}</div><div class="grow"><b>${esc(c.title)}</b><div class="tiny">فاضل ${t.daysLeft} يوم</div></div></div>`).join("")}</div></section>`:""}
   <section class="card"><div class="card-head"><h2 class="h">آخر المصاريف</h2><button class="btn sm ghost" data-go="expenses">الكل</button></div>${expRows([...S.expenses].sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||"")).slice(0,5),true)}</section>`;
+}
+// إعلان التصويت: أول ما التطبيق يفتح، أي تصويت مفتوح لسه ما صوّتّش فيه وما قفلتهوش بـ ✕ بيظهر نافذة تصوّت منها أو تقفلها
+function pollPopup(force){
+  if(!F("polls")||!canWrite()||document.querySelector("#modalRoot .modal")) return false;
+  const p=S.polls.filter(x=>!x.closed&&(x.votes||{})[S.user.uid]==null&&(force||store.get("sakan-poll-x-"+x.id)!=="1")).sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||""))[0];
+  if(!p) return false; S.pollShown=S.pollShown||new Set(); if(!force&&S.pollShown.has(p.id)) return false; S.pollShown.add(p.id);
+  const who=S.users[p.createdBy]?.memberId?mName(S.users[p.createdBy].memberId):"";
+  modal(`<div class="poll-pop"><button class="btn icon ghost poll-x" id="ppX" aria-label="مش عاوز أصوّت">${icon("x")}</button><div class="pp-ic">🗳</div><div class="tiny">تصويت جديد${who?" من "+esc(who):""}</div><h3 style="margin:4px 0 14px">${esc(p.question)}</h3>
+    <div class="list">${(p.options||[]).map((o,i)=>`<button class="poll-opt" data-pp="${i}">${esc(o)}</button>`).join("")}</div>
+    <button class="btn ghost" id="ppLater" style="width:100%;margin-top:10px">بعدين</button></div>`,ov=>{
+    ov.querySelectorAll("[data-pp]").forEach(b=>b.onclick=async()=>{ b.disabled=true; try{ await updateDoc(H("polls",p.id),{["votes."+S.user.uid]:+b.dataset.pp}); closeModal(); toast("اتسجّل صوتك ✅"); setTimeout(()=>pollPopup(),400); }catch(err){ b.disabled=false; fail(err); } });
+    ov.querySelector("#ppX").onclick=()=>{ store.set("sakan-poll-x-"+p.id,"1"); closeModal(); toast("مش هيظهر تاني — تقدر تصوّت من صفحة التصويت"); };
+    ov.querySelector("#ppLater").onclick=()=>closeModal(); });
+  return true;
+}
+// التصويتات المفتوحة على الرئيسية: اللي لسه ما صوّتش يصوّت من هنا على طول، واللي صوّت يشوف النتيجة
+function homePolls(){
+  if(!F("polls")) return ""; const open=S.polls.filter(p=>!p.closed).sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||"")).slice(0,3); if(!open.length) return "";
+  return `<section class="card"><div class="card-head"><h2 class="h">${icon("poll")} تصويت</h2><button class="btn sm ghost" data-go="polls">الكل</button></div>${open.map(p=>{ const votes=p.votes||{}, tot=Object.keys(votes).length, mineV=votes[S.user.uid];
+    const counts=(p.options||[]).map((_,i)=>Object.values(votes).filter(v=>v===i).length);
+    return `<div class="hpoll"><b>${esc(p.question)}</b><span class="tiny">${mineV==null?"لسه ما صوّتّش":"صوّت · "+tot+" صوت"}</span><div class="list" style="margin-top:8px">${(p.options||[]).map((o,i)=>`<button class="poll-opt ${mineV===i?"mine":""}" data-act="vote" data-id="${p.id}" data-i="${i}" ${!canWrite()?"disabled":""}><span style="display:flex;justify-content:space-between;gap:8px"><span>${esc(o)}</span>${mineV!=null?`<span class="num tiny">${counts[i]}${tot?` · ${Math.round(counts[i]/tot*100)}٪`:""}</span>`:""}</span>${mineV!=null?`<span class="bar"><i style="width:${tot?counts[i]/tot*100:0}%"></i></span>`:""}</button>`).join("")}</div></div>`; }).join("")}</section>`;
 }
 function balBars(b){
   const list=active().concat(S.roster.filter(x=>x.active===false&&Math.abs(b[x.id]?.net||0)>0.009));
@@ -947,7 +971,7 @@ function autoRecurring(){
     setDoc(H("expenses",id),{title:r.title,amount:r2(r.amount),category:r.category,paidBy:r.paidBy,date,month:m,split:{mode:r.mode,members:active().map(x=>x.id)},note:"بند شهري ثابت — اتضاف تلقائيًا",recurring:true,receiptId:null,createdBy:S.user.uid,createdAt:iso()})
       .then(()=>toast(`اتضاف «${r.title}» تلقائيًا`)).catch(e=>console.warn(e)); }
 }
-function afterData(){ if(!S.user||!S.hid||!S.house) return; if(!["house","users","roster","expenses","payments"].every(k=>S.loaded[k])) return; autoRecurring(); billReminders(); monthlyStatement(); if(!S.pushTried&&pushOk()&&Notification.permission==="granted"){ S.pushTried=true; pushSubscribe().then(()=>{ if(S.view==="notifs") render(); }); } sysNotify(); touchActive(); syncClaims();
+function afterData(){ if(!S.user||!S.hid||!S.house) return; if(!["house","users","roster","expenses","payments"].every(k=>S.loaded[k])) return; autoRecurring(); billReminders(); monthlyStatement(); setTimeout(()=>pollPopup(),1200); if(!S.pushTried&&pushOk()&&Notification.permission==="granted"){ S.pushTried=true; pushSubscribe().then(()=>{ if(S.view==="notifs") render(); }); } sysNotify(); touchActive(); syncClaims();
   if(pendingFast&&!document.querySelector("#modalRoot .overlay")){ const p=pendingFast; pendingFast=null; fastExp(p.text); } autoBackup(false); }
 /* ربط الحساب باسم ساكن — الاسم بيتحجز في claims في نفس العملية (القواعد بتمنع الانتحال) */
 const claimOf = mid => (S.claims||[]).find(c=>c.id===mid);
@@ -1084,17 +1108,49 @@ function parseVoice(txt){
   const title=t.replace(/\s+و?\s*$/,"").replace(/^\s*(دفعت|اشتريت|جبت|مصروف)\s+/,"").replace(/\s+/g," ").trim();
   return {amount,category,title:title||category||""};
 }
+// أسامي الناس في الكلام: الاسم الكامل، أو كلمة من الاسم مش متكررة عند حد تاني (محفوظ، علاء، الجوهري…). «كله/الكل» = الكل، «ماعدا/غير فلان» = الكل إلا هو، «انا/ليا» = أنا
+// اسم قصير: الاسم الأول، ولو حد تاني ليه نفس الاسم الأول نكتب الاسم كامل (عبدالرحمن محفوظ / عبدالرحمن فكري)
+const shortName=id=>{ const n=mName(id)||"", f=n.split(" ")[0]; return S.roster.filter(m=>m.active!==false&&(m.name||"").split(" ")[0]===f).length>1?n:f; };
+const nv=s=>String(s||"").replace(/[أإآ]/g,"ا").replace(/ة/g,"ه").replace(/ى/g,"ي").replace(/[ًٌٍَُِّْـ]/g,"").trim();
+function voicePeople(txt){
+  const ros=active(), orig=String(txt||"").replace(/[،,.]/g," ").split(/\s+/).filter(Boolean), words=orig.map(nv);
+  // صيغ الكلمة من غير البادئات: ولعلاء ← علاء · للجوهري ← الجوهري/جوهري
+  const forms=w=>{ const o=new Set([w]); let x=w; for(let k=0;k<3;k++){ x=x.replace(/^(و|ف|ب|ك)(?=\S{2,})/,""); o.add(x); if(/^لل/.test(x)){ o.add("ال"+x.slice(2)); o.add(x.slice(2)); } x=x.replace(/^ل(?=\S{2,})/,""); o.add(x); } [...o].forEach(f=>o.add(f.replace(/^ال(?=\S{2,})/,""))); return o; };
+  const tok=m=>nv(m.name).split(/\s+/).filter(Boolean), base=t=>t.replace(/^ال(?=\S{2,})/,"");
+  const cnt={}; ros.forEach(m=>new Set(tok(m).map(base)).forEach(w=>cnt[w]=(cnt[w]||0)+1));
+  const WF=words.map(forms);
+  // بيرجّع أماكن الكلمات اللي اتعرف منها الشخص (الاسم الكامل ورا بعض، أو كلمة مميزة)
+  const find=(m,from,to)=>{ const tk=tok(m).map(base); for(let k=from;k<to;k++){ if(tk.length>1&&k+1<to&&WF[k].has(tk[0])&&WF[k+1].has(tk[1])) return [k,k+1]; }
+    for(let k=from;k<to;k++) for(const t of tk) if(cnt[t]===1&&t.length>1&&WF[k].has(t)) return [k]; return null; };
+  const used=new Set(), mark=a=>a&&a.forEach(k=>used.add(k));
+  let payer=null, payIdx=words.findIndex(w=>/^(دفع|دفعها|دافع|الدافع)$/.test(w));
+  if(payIdx>=0){ for(const m of ros){ const f=find(m,payIdx+1,Math.min(words.length,payIdx+3)); if(f){ payer=m.id; mark(f); used.add(payIdx); break; } } }
+  const ALL=/^(كله|كلها|الكل|كلنا|للكل|عالكل|الجميع)$/, EXC=/^(ماعدا|عدا|غير|الا|من)$/;
+  let ids=null; const exIdx=words.findIndex((w,k)=>EXC.test(w)&&!(w==="من"&&words[k+1]!=="غير"));
+  if(exIdx>=0){ const st=words[exIdx]==="من"?exIdx+2:exIdx+1; const out=ros.filter(m=>{ const f=find(m,st,words.length); if(f){ mark(f); return true; } return false; }).map(m=>m.id);
+    if(out.length){ ids=ros.map(m=>m.id).filter(id=>!out.includes(id)); used.add(exIdx); if(words[exIdx]==="من") used.add(exIdx+1); } }
+  const allIdx=words.findIndex(w=>ALL.test(w)); if(!ids&&allIdx>=0){ ids=ros.map(m=>m.id); used.add(allIdx); }
+  if(!ids){ const f=[]; ros.forEach(m=>{ if(m.id===payer) { const again=find(m,0,payIdx>=0?payIdx:words.length); if(again){ mark(again); f.push(m.id); } return; } const r=find(m,0,words.length); if(r){ mark(r); f.push(m.id); } });
+    const me=myMember(); words.forEach((w,k)=>{ if([...WF[k]].some(x=>/^(انا|ليا|لي|معايا|ليه)$/.test(x))&&me){ if(!f.includes(me)) f.push(me); used.add(k); } });
+    if(f.length) ids=f; }
+  words.forEach((w,k)=>{ if(/^(علي|على|عليا|ل)$/.test(w)) used.add(k); });
+  return {ids,payer,clean:orig.filter((_,k)=>!used.has(k)).join(" ")};
+}
 function voiceExp(btn){
   if(!SR) return toast("المتصفح ده مش بيدعم الكلام — جرّب Chrome");
   if(S.rec){ try{ S.rec.stop(); }catch(_){} return; }
   const rec=new SR(); S.rec=rec; rec.lang="ar-EG"; rec.interimResults=false; rec.maxAlternatives=1;
-  btn.classList.add("rec-on"); btn.setAttribute("aria-pressed","true"); toast("🎤 اتكلّم… مثلًا: سوبرماركت 150");
-  rec.onresult=e=>{ const txt=e.results[0][0].transcript, r=parseVoice(txt), q=id=>document.getElementById(id);
+  btn.classList.add("rec-on"); btn.setAttribute("aria-pressed","true"); toast("🎤 اتكلّم… مثلًا: سوبرماركت 150 على الكل، أو أوبر 60 لمحفوظ وعلاء");
+  rec.onresult=e=>{ const txt=e.results[0][0].transcript, r=parseVoice(txt), q=id=>document.getElementById(id), vp=voicePeople(txt);
+    if(r.title){ const cl=voicePeople(r.title).clean.trim(); r.title=cl||r.category||r.title; }
+    let who="";
+    if(S.voiceSplit&&vp.ids){ S.voiceSplit.members(vp.ids); who=vp.ids.length===active().length?"على الكل":"على "+vp.ids.map(shortName).join(" و"); }
+    if(S.voiceSplit&&vp.payer&&S.voiceSplit.payer(vp.payer)) who+=(who?" · ":"")+"دفع "+shortName(vp.payer);
     if(q("eTitle")&&r.title) q("eTitle").value=r.title;
     if(q("eAmt")&&r.amount!=null) q("eAmt").value=r.amount;
     if(q("eCat")&&r.category){ q("eCat").value=r.category; q("eCat").dispatchEvent(new Event("change",{bubbles:true})); }
     q("eAmt")?.dispatchEvent(new Event("input",{bubbles:true}));
-    toast(r.amount!=null?`سمعت: «${txt}» — راجع واحفظ`:`سمعت: «${txt}» — اكتب المبلغ`); };
+    toast(`سمعت: «${txt}»${who?" — "+who:""}${r.amount!=null?" — راجع واحفظ":" — اكتب المبلغ"}`); };
   rec.onerror=e=>toast(e.error==="not-allowed"?"اسمح للموقع يستخدم المايك":e.error==="no-speech"?"ماسمعتش حاجة — جرّب تاني":"المايك وقف — جرّب تاني");
   rec.onend=()=>{ S.rec=null; btn.classList.remove("rec-on"); btn.setAttribute("aria-pressed","false"); };
   try{ rec.start(); }catch(_){ S.rec=null; btn.classList.remove("rec-on"); }
@@ -1107,6 +1163,8 @@ function expModal(e,preset){
   const isNew=!e; const mine=myMember();
   e=e||{date:today(),category:"أكل وبقالة",paidBy:isAdmin()?(mine||active()[0]?.id):mine,split:{mode:"equal",members:active().map(m=>m.id)},...(preset||{})};
   const sp=JSON.parse(JSON.stringify(e.split||{mode:"equal",members:[]})); let receipt=null, receiptId=e.receiptId||null;
+  // مصروف «بنود»: كل بند ليه ناسه، ونصيب كل واحد = مجموع أنصبته في البنود. بيتحفظ كـ custom عشان الحساب ما يتغيرش، والبنود معاه للتعديل
+  if(sp.kind==="items"&&Array.isArray(sp.lines)) sp.mode="items";
   let payers=(isAdmin()||PM("expOthers"))?S.roster.filter(m=>m.active!==false||m.id===e.paidBy):S.roster.filter(m=>m.id===mine);
   const payerOpts=payers.map(m=>`<option value="${m.id}" ${m.id===e.paidBy?"selected":""}>${esc(m.name)}</option>`).join("")+(F("fund")&&isAdmin()?`<option value="${FUND}" ${e.paidBy===FUND?"selected":""}>الصندوق المشترك</option>`:"");
   const pool=S.roster.filter(m=>m.active!==false||(sp.members||[]).includes(m.id)||(sp.custom||{})[m.id]);
@@ -1116,7 +1174,7 @@ function expModal(e,preset){
    <label class="f">التاريخ<input id="eDate" type="date" value="${esc(e.date)}"></label>
    <label class="f">الفئة<select id="eCat">${cats().map(c=>`<option ${c===e.category?"selected":""}>${c}</option>`).join("")}</select></label>
    <label class="f">مين دفع<select id="ePaid">${payerOpts}</select></label>
-   <div class="full"><div class="seg" id="eMode">${[["equal","بالتساوي"],["weight","بالأوزان"],["custom","مبالغ مخصّصة"]].map(([k,l])=>`<button type="button" data-mode="${k}" aria-pressed="${(sp.mode||"equal")===k}">${l}</button>`).join("")}</div></div>
+   <div class="full"><div class="seg" id="eMode">${[["equal","بالتساوي"],["weight","بالأوزان"],["custom","مبالغ مخصّصة"],["items","بنود"]].map(([k,l])=>`<button type="button" data-mode="${k}" aria-pressed="${(sp.mode||"equal")===k}">${l}</button>`).join("")}</div></div>
    <div class="full"><div class="actions" style="margin-bottom:8px"><button class="btn sm" type="button" id="eAll">الكل</button><button class="btn sm" type="button" id="eNone">ولا حد</button></div><div class="checks" id="eMembers"></div><div class="tiny" id="eHint" style="margin-top:6px"></div></div>
    ${F("guests")?`<label class="full" style="display:flex;gap:8px;align-items:center;font-size:.85rem;color:var(--muted)"><input type="checkbox" id="eNoG" ${e.noGuests?"checked":""}> ما تحسبش الضيوف في المصروف ده</label>`:""}
    <label class="f full">ملاحظة<textarea id="eNote" rows="2" maxlength="200">${esc(e.note||"")}</textarea></label>
@@ -1128,24 +1186,54 @@ function expModal(e,preset){
       const rm=rc.querySelector("#rRm"); rm&&(rm.onclick=()=>{ receipt=null; receiptId=null; drawR(); });
       rc.querySelector("#rFile").onchange=async ev2=>{ const fl=ev2.target.files[0]; if(!fl) return; toast("بنجهّز الصورة…"); const d=await C.compressImage(fl).catch(()=>null); if(!d) return toast("الصورة كبيرة أوي"); receipt=d; receiptId=null; drawR(); }; };
     drawR();
+    const actR=()=>S.roster.filter(m=>m.active!==false);
+    const lineShares=()=>{ const o={}; (sp.lines||[]).forEach(l=>{ const ms=(l.members||[]).filter(Boolean), a=+l.amount||0; if(!ms.length||!a) return; ms.forEach(id=>o[id]=(o[id]||0)+a/ms.length); }); return o; };
+    const linesTotal=()=>r2((sp.lines||[]).reduce((a,l)=>a+(+l.amount||0),0));
+    const drawLines=()=>{ sp.lines=sp.lines&&sp.lines.length?sp.lines:[{name:"",amount:"",members:actR().map(m=>m.id)}];
+      box.innerHTML=`<div class="lines">${sp.lines.map((l,k)=>`<div class="line" data-k="${k}"><div class="line-top"><input data-ln="name" placeholder="البند (مثلًا: جبنة)" value="${esc(l.name||"")}" maxlength="60"><input data-ln="amount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="المبلغ" value="${l.amount??""}"><button type="button" class="btn sm icon ghost" data-lrm="${k}" aria-label="شيل البند">${icon("x")}</button></div>
+        <div class="line-who">${actR().map(m=>`<label class="mini-chk"><input type="checkbox" data-lm="${m.id}" ${(l.members||[]).includes(m.id)?"checked":""}> ${esc(shortName(m.id))}</label>`).join("")}<button type="button" class="btn sm ghost" data-lall="${k}">الكل</button></div></div>`).join("")}</div>
+        <button type="button" class="btn sm" id="lAdd" style="margin-top:8px">${icon("plus")} بند</button>`;
+      ov.querySelector("#eAmt").value=linesTotal()||""; ov.querySelector("#eAmt").readOnly=true; calc(); };
     const draw=()=>{ ov.querySelectorAll("#eMode button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.mode===sp.mode));
+      ov.querySelector("#eAmt").readOnly=false; ov.querySelector("#eAll").parentElement.hidden=sp.mode==="items";
+      if(sp.mode==="items") return drawLines();
       box.innerHTML=pool.map(m=>sp.mode==="custom"?`<label>${esc(m.name)} <input type="number" step="0.01" min="0" data-cm="${m.id}" value="${(sp.custom||{})[m.id]??""}"></label>`
         :`<label><input type="checkbox" data-sm="${m.id}" ${(sp.members||[]).includes(m.id)?"checked":""}> ${esc(m.name)}${sp.mode==="weight"?` <span class="tiny">×${+m.weight||1}</span>`:""}</label>`).join(""); calc(); };
     const calc=()=>{ const amt=+ov.querySelector("#eAmt").value||0;
+      if(sp.mode==="items"){ const o=lineShares(), bad=(sp.lines||[]).filter(l=>+l.amount&&!(l.members||[]).length).length;
+        hint.innerHTML=(Object.keys(o).length?Object.entries(o).map(([id,v])=>`${esc(mName(id))}: ${money(v)}`).join(" · "):"اكتب البنود ومين ليه كل بند")+(bad?` <span class="neg">— فيه بند مالوش حد</span>`:""); return; }
       if(sp.mode==="custom"){ const s=Object.values(sp.custom||{}).reduce((a,b)=>a+(+b||0),0), d=r2(amt-s); hint.innerHTML=d===0?`<span class="pos">مضبوط</span>`:`<span class="neg">${d>0?"فاضل":"زيادة"} ${money(Math.abs(d))}</span>`; }
       else { const ex={amount:amt,split:sp,date:ov.querySelector("#eDate").value,category:ov.querySelector("#eCat").value,noGuests:!!ov.querySelector("#eNoG")?.checked}; const s=C.shares(ex,S.roster); const gx=C.guestExtra(ex); const gt=Object.keys(gx).filter(id=>(sp.members||[]).includes(id)).map(mName).join("، ");
         hint.textContent=(sp.members||[]).length?sp.members.map(id=>`${mName(id)}: ${money(s[id])}`).join(" · ")+(gt?` — شامل ضيوف عند ${gt}`:""):"اختار عضو واحد على الأقل"; } };
-    ov.querySelector("#eMode").onclick=ev2=>{ const b=ev2.target.closest("[data-mode]"); if(!b) return; sp.mode=b.dataset.mode; if(sp.mode!=="custom"&&!(sp.members||[]).length) sp.members=active().map(m=>m.id); draw(); };
+    ov.querySelector("#eMode").onclick=ev2=>{ const b=ev2.target.closest("[data-mode]"); if(!b) return; const was=sp.mode; sp.mode=b.dataset.mode; if(sp.mode!=="custom"&&sp.mode!=="items"&&!(sp.members||[]).length) sp.members=active().map(m=>m.id);
+      if(sp.mode==="items"&&!(sp.lines||[]).length){ const a=+ov.querySelector("#eAmt").value||0; sp.lines=[{name:ov.querySelector("#eTitle").value.trim(),amount:a||"",members:(was==="equal"||was==="weight")&&(sp.members||[]).length?[...sp.members]:actR().map(m=>m.id)}]; } draw(); };
+    // للمايك: يحدد الناس (الكل / أسامي) والدافع من غير ما يقفل الفورم
+    S.voiceSplit={ members:ids=>{ if(sp.mode==="items"){ const l=sp.lines[sp.lines.length-1]; if(l) l.members=ids; } else { if(sp.mode==="custom") sp.mode="equal"; sp.members=ids; } draw(); }, payer:id=>{ const el=ov.querySelector("#ePaid"); if([...el.options].some(o=>o.value===id)){ el.value=id; return true; } return false; } };
     ov.querySelector("#eAll").onclick=()=>{ sp.members=active().map(m=>m.id); draw(); };
     ov.querySelector("#eNone").onclick=()=>{ sp.members=[]; sp.custom={}; draw(); };
-    box.addEventListener("input",()=>{ if(sp.mode==="custom"){ sp.custom={}; box.querySelectorAll("[data-cm]").forEach(i=>{ if(+i.value) sp.custom[i.dataset.cm]=+i.value; }); } else sp.members=[...box.querySelectorAll("[data-sm]:checked")].map(i=>i.dataset.sm); calc(); });
+    box.addEventListener("click",ev2=>{ if(sp.mode!=="items") return; const rm=ev2.target.closest("[data-lrm]"), al=ev2.target.closest("[data-lall]");
+      if(ev2.target.closest("#lAdd")){ sp.lines.push({name:"",amount:"",members:actR().map(m=>m.id)}); drawLines(); box.querySelector(`.line[data-k="${sp.lines.length-1}"] [data-ln="name"]`)?.focus(); }
+      else if(rm){ sp.lines.splice(+rm.dataset.lrm,1); drawLines(); }
+      else if(al){ const l=sp.lines[+al.dataset.lall]; l.members=(l.members||[]).length===actR().length?[]:actR().map(m=>m.id); drawLines(); } });
+    box.addEventListener("input",ev2=>{ if(sp.mode==="items"){ const row=ev2.target.closest(".line"); if(!row) return; const l=sp.lines[+row.dataset.k];
+        if(ev2.target.dataset.ln==="name") l.name=ev2.target.value; else if(ev2.target.dataset.ln==="amount"){ l.amount=ev2.target.value; ov.querySelector("#eAmt").value=linesTotal()||""; }
+        else if(ev2.target.dataset.lm) l.members=[...row.querySelectorAll("[data-lm]:checked")].map(i=>i.dataset.lm);
+        return calc(); }
+      if(sp.mode==="custom"){ sp.custom={}; box.querySelectorAll("[data-cm]").forEach(i=>{ if(+i.value) sp.custom[i.dataset.cm]=+i.value; }); } else sp.members=[...box.querySelectorAll("[data-sm]:checked")].map(i=>i.dataset.sm); calc(); });
     ov.querySelector("#eAmt").oninput=calc; ["#eDate","#eCat","#eNoG"].forEach(q=>{ const el=ov.querySelector(q); el&&el.addEventListener("change",calc); }); draw();
     ov.querySelector("#eSave").onclick=async()=>{
       const title=ov.querySelector("#eTitle").value.trim(), amount=r2(ov.querySelector("#eAmt").value), date=ov.querySelector("#eDate").value;
       if(!title) return toast("اكتب اسم البند"); if(!(amount>0)) return toast("المبلغ لازم يكون أكبر من صفر"); if(!date) return toast("اختار التاريخ");
       if(locked(date)&&!isAdmin()) return toast("الشهر ده مقفول");
       const split={mode:sp.mode};
-      if(sp.mode==="custom"){ split.custom={}; Object.entries(sp.custom||{}).forEach(([k,v])=>{ if(+v) split.custom[k]=r2(v); }); if(Math.abs(Object.values(split.custom).reduce((a,b)=>a+b,0)-amount)>.01) return toast("مجموع المبالغ لازم يساوي الإجمالي"); }
+      if(sp.mode==="items"){ const lines=(sp.lines||[]).map(l=>({name:String(l.name||"").trim().slice(0,60),amount:r2(l.amount),members:(l.members||[]).filter(Boolean)})).filter(l=>l.amount>0);
+        if(!lines.length) return toast("اكتب بند واحد على الأقل بمبلغه"); if(lines.some(l=>!l.members.length)) return toast("كل بند لازم يكون ليه حد");
+        if(Math.abs(lines.reduce((a,l)=>a+l.amount,0)-amount)>.01) return toast("مجموع البنود لازم يساوي الإجمالي");
+        // التقريب: الفرق (قروش) بيتحط على أول واحد عشان المجموع يطلع مظبوط بالظبط
+        const o={}; lines.forEach(l=>l.members.forEach(id=>o[id]=(o[id]||0)+l.amount/l.members.length)); const cu={}; Object.entries(o).forEach(([k,v])=>cu[k]=r2(v));
+        const diff=r2(amount-Object.values(cu).reduce((a,b)=>a+b,0)); if(diff){ const k0=Object.keys(cu)[0]; cu[k0]=r2(cu[k0]+diff); }
+        split.mode="custom"; split.kind="items"; split.custom=cu; split.lines=lines; }
+      else if(sp.mode==="custom"){ split.custom={}; Object.entries(sp.custom||{}).forEach(([k,v])=>{ if(+v) split.custom[k]=r2(v); }); if(Math.abs(Object.values(split.custom).reduce((a,b)=>a+b,0)-amount)>.01) return toast("مجموع المبالغ لازم يساوي الإجمالي"); }
       else { split.members=sp.members||[]; if(!split.members.length) return toast("اختار عضو واحد على الأقل"); }
       const btn=ov.querySelector("#eSave"); btn.disabled=true;
       try{
@@ -1156,7 +1244,7 @@ function expModal(e,preset){
           if(preset?._meterId) await updateDoc(H("meters",preset._meterId),{expenseId:ref.id});
           toast("اتسجّل المصروف"); }
         else { await updateDoc(H("expenses",e.id),{...d,updatedAt:iso(),updatedBy:S.user.uid}); toast("اتحفظ"); }
-        closeModal();
+        closeModal(); S.voiceSplit=null;
       }catch(err){ btn.disabled=false; fail(err); } };
   });
 }
@@ -1514,6 +1602,7 @@ function handle(a,b={dataset:{}}){
     case "confirmLoan": return run(()=>updateDoc(H("loans",id),{status:"confirmed",confirmedAt:iso(),confirmedBy:S.user.uid}),"اتأكدت");
     case "delLoan": return confirmBox("حذف السلفة؟","احذف",()=>run(()=>deleteDoc(H("loans",id)),"اتحذفت"));
     case "pushAdmin": return isAdmin()&&pushAdminModal();
+    case "openPoll": { if(!pollPopup(true)) go("polls"); return; }
     case "installApp": return installApp();
     case "installHide": { store.set("sakan-install-hide","1"); return render(); }
     case "enableNotif": { if(!("Notification" in window)) return toast("المتصفح ده مش بيدعم الإشعارات"); return Notification.requestPermission().then(async p=>{ if(p==="granted"){ store.set("sakan-notified-"+S.hid,iso()); await pushSubscribe(); toast("الإشعارات اتفعّلت"); } else toast("الإشعارات ما اتفعّلتش"); render(); }); }

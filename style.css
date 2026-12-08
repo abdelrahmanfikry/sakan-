@@ -324,3 +324,22 @@ body.has-upd{padding-bottom:64px}
   #printRoot .stmt .pa-foot{margin-top:20px;color:#888;font-size:9pt;text-align:center}
   #printRoot .stmt tr{break-inside:avoid}
 }
+
+/* تصويت على الرئيسية */
+.hpoll+.hpoll{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.hpoll>b{display:block}
+/* مصروف بنود */
+.lines{display:grid;gap:8px}
+.line{border:1px solid var(--line);border-radius:12px;padding:8px;background:var(--surface)}
+.line-top{display:grid;grid-template-columns:1fr 92px auto;gap:6px;align-items:center}
+.line-top input{min-width:0}
+.line-who{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:6px;align-items:center}
+.mini-chk{display:inline-flex;align-items:center;gap:4px;font-size:.82rem;color:var(--ink)}
+.mini-chk input{width:16px;height:16px}
+
+/* إعلان التصويت */
+.poll-pop{position:relative;text-align:center}
+.poll-pop .poll-x{position:absolute;top:-4px;left:-4px}
+.pp-ic{font-size:2.4rem;line-height:1.2;margin-top:4px}
+.poll-pop .poll-opt{text-align:center;font-weight:600}
+.pill-btn{border:0;cursor:pointer;font:inherit}
