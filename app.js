@@ -1,8 +1,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, addDoc as fbAdd, setDoc as fbSet, updateDoc as fbUpd, deleteDoc as fbDel, getDoc, writeBatch, deleteField, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, getDocs, getCountFromServer, where, addDoc as fbAdd, setDoc as fbSet, updateDoc as fbUpd, deleteDoc as fbDel, getDoc, writeBatch, deleteField, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
-import * as C from "./core.js?v=6";
+import * as C from "./core.js?v=7";
 const { esc, r2, today, monthOf, monthName, iso, fmtDT, safeUrl, waPhone, icon, FUND } = C;
 
 const root = document.getElementById("root");
@@ -75,9 +75,15 @@ const cats = () => (S.house?.categories?.length ? S.house.categories : C.CATS);
 const F = k => ({...C.DEFAULT_FEATURES, ...(S.house?.features||{})})[k] !== false;
 const PM = k => { const p={...C.DEFAULT_PERMS, ...(S.house?.perms||{})}; return p[k]; };
 const me = () => S.users[S.user?.uid] || {};
-const role = () => me().role || "viewer";
-const isAdmin = () => role()==="admin";
-const canWrite = () => role()==="admin" || role()==="member";
+// الأدوار: سوبر أدمن (المالك دايمًا سوبر) ← مدير ← عضو ← مشاهد
+const isOwner0 = () => S.house?.ownerUid && S.house.ownerUid === S.user?.uid;
+const role = () => isOwner0() ? "super" : (me().role || "viewer");
+const isSuper = () => role()==="super";
+const isAdmin = () => role()==="admin" || isSuper();
+const canWrite = () => isAdmin() || role()==="member";
+const HIGH = r => r==="admin" || r==="super";
+// السوبر يقدر يغيّر أي حد (غير المالك) لأي دور — المدير يقدر بس على العضو/المشاهد
+const canManageUser = (uid,x) => uid!==S.house?.ownerUid && (isSuper() || (isAdmin() && !HIGH(x?.role)));
 const myMember = () => me().memberId || null;
 const isOwner = () => S.house?.ownerUid === S.user?.uid;
 const cur = () => S.house?.currency || "ج.م";
@@ -122,6 +128,110 @@ function cleanDead(dead){ const ds=new Set(dead);
     if(Object.keys(upd).length) fbUpd(H("users",uid),upd).catch(()=>{}); } }
 // تذكير الفواتير الثابتة: قبل ميعادها بيوم وفي يومها. مفيش سيرفر — أول جهاز يفتح التطبيق في اليوم ده هو اللي يبعت.
 // القفل: مستند في سجل التعديلات باسم ثابت (bill_الشهر_البند_النوع) — السجل إضافة بس، فلو اتعمل قبل كده الكتابة تترفض ومحدش يبعت تاني.
+/* ---------------- تنبيه الديون بهزار ----------------
+   أي حد عليه أكتر من الحد اللي السوبر/المدير حاطّه (افتراضي 500) بيوصله إشعار لطيف كل 3 أيام بالكتير،
+   وكارت بهزار في الرئيسية بتاعته. القفل بمستند ثابت في audit عشان مايتبعتش مرتين من جهازين. */
+const debtCfg = () => ({on:true, limit:500, ...(S.house?.debtNudge||{})});
+const DEBT_JOKES=[
+  (n,a,t)=>[`💸 يا ${n}… الفلوس وحشتنا`,`عليك ${a}${t} — مش بنستعجلك، بس الحصالة بدأت تعيّط 😢`],
+  (n,a,t)=>[`🫣 ${n}، إحنا عارفين إنك ناسي`,`${a}${t} مستنيين يرجعوا البيت. سدّد وريّح ضميرك وضميرنا 😂`],
+  (n,a,t)=>[`🏃‍♂️ ${n} بيجري من الحساب؟`,`عليك ${a}${t}. محدش هيقول لحد… غير الإشعار ده 🤐`],
+  (n,a,t)=>[`🧾 تقرير سرّي جدًا عن ${n}`,`المتهم مديون بـ ${a}${t}. الحكم: تحويل فوري وكوباية شاي للجميع ☕`],
+  (n,a,t)=>[`📢 أخبار عاجلة يا ${n}`,`رصيدك نزل تحت الصفر بـ ${a}${t}. الشقة كلها بتدعيلك تسدّد 🤲`],
+  (n,a,t)=>[`🦸 ${n} بطل… بس مديون`,`الأبطال بيسدّدوا ${a}${t} 💪 إنستاباي فاتحلك دراعاته`],
+  (n,a,t)=>[`🍳 ${n}، الفطار عليك؟`,`لأ هزار 😅 بس فعلًا عليك ${a}${t}. خلّصها وتعالى نفطر`],
+];
+const debtTo = mid => C.settlePlan(C.balances(data(),"")).filter(p=>p.from===mid).map(p=>mName(p.to).split(" ")[0]);
+function debtJoke(mid,seed){ const b=C.balances(data(),"")[mid]; const a=money(Math.abs(b?.net||0)); const to=debtTo(mid); const t=to.length?` لـ ${to.slice(0,3).join(" و")}`:"";
+  return DEBT_JOKES[Math.abs(seed)%DEBT_JOKES.length]((mName(mid)||"").split(" ")[0],a,t); }
+function debtCard(){ const mine=myMember(), c=debtCfg(); if(!mine||!c.on) return ""; const net=C.balances(data(),"")[mine]?.net||0; if(net>-(+c.limit||500)) return "";
+  const [t,b]=debtJoke(mine,Math.floor(Date.now()/864e5)); const plan=C.settlePlan(C.balances(data(),"")).find(p=>p.from===mine);
+  return `<section class="debt-card"><div class="dc-emoji">😅</div><div class="grow"><b>${esc(t)}</b><span>${esc(b)}</span></div>${plan&&F("payments")?`<button class="btn sm" data-go="payments">سدّد ${icon("swap")}</button>`:""}</section>`; }
+async function debtNudges(){
+  if(S.debtChecked||!F("notifications")||!isAdmin()) return; S.debtChecked=true; const c=debtCfg(); if(!c.on) return;
+  const b=C.balances(data(),""), slot=Math.floor(Date.now()/(3*864e5));
+  for(const m of active()){ const net=b[m.id]?.net||0, u=uidOf(m.id); if(!u||net>-(+c.limit||500)) continue;
+    const lockId=`debt_${m.id}_${slot}`;
+    try{ await fbSet(H("audit",lockId),{at:iso(),uid:S.user.uid,action:"notify",col:"debt",refId:m.id,before:null,after:{amount:r2(-net)}}); }catch(_){ continue; }
+    const [t,body]=debtJoke(m.id,slot+m.id.length); pushSend([u],t,body,"payments","remind"); }
+}
+/* ---------------- الإيجار والتحصيل ----------------
+   rentCfg = {on, amount, dueDay, collector, members:[ids], mode:"equal"|"custom", custom:{id:مبلغ}, remindDays, autoExp, notifyCollector}
+   - قبل الميعاد بـ remindDays يوم: إشعار لكل واحد لسه ما حوّلش نصيبه للمسؤول عن التجميع.
+   - يوم الميعاد: (اختياري) بيتضاف مصروف الإيجار تلقائيًا باسم المسؤول ومتقسّم على الأعضاء، فتحويلاتهم بتصفّيه.
+   - «حوّل» = مجموع تحويلاته للمسؤول من 25 يوم قبل الميعاد لـ 10 أيام بعده. */
+const rentCfg = () => ({on:false, amount:0, dueDay:1, collector:"", members:null, mode:"equal", custom:{}, remindDays:3, autoExp:true, notifyCollector:true, ...(S.house?.rentCfg||{})});
+const addDays=(d,n)=>{ const x=new Date(d+"T00:00:00Z"); x.setUTCDate(x.getUTCDate()+n); return x.toISOString().slice(0,10); };
+function rentCycle(c=rentCfg(), t=today()){
+  const dd=String(Math.min(28,Math.max(1,+c.dueDay||1))).padStart(2,"0"); let due=t.slice(0,8)+dd;
+  if(t>addDays(due,10)){ const x=new Date(due+"T00:00:00Z"); x.setUTCMonth(x.getUTCMonth()+1); due=x.toISOString().slice(0,10); }
+  return {due, from:addDays(due,-25), to:addDays(due,10), left:C.daysBetween(t,due), id:due.slice(0,7)}; }
+function rentShares(c=rentCfg()){
+  const ms=(c.members&&c.members.length?c.members:active().map(m=>m.id)).filter(id=>S.roster.some(m=>m.id===id&&m.active!==false));
+  if(c.mode==="custom") return Object.fromEntries(ms.map(id=>[id,r2(+c.custom?.[id]||0)]));
+  const each=(+c.amount||0)/(ms.length||1); return Object.fromEntries(ms.map(id=>[id,r2(each)])); }
+function rentStatus(){
+  const c=rentCfg(), cy=rentCycle(c), sh=rentShares(c);
+  const rows=Object.entries(sh).map(([id,share])=>{ if(id===c.collector) return {id,share,sent:share,pend:0,done:true,self:true};
+    const ps=S.payments.filter(p=>p.from===id&&p.to===c.collector&&p.date>cy.from&&p.date<=cy.to);
+    const sent=r2(ps.filter(C.confirmed).reduce((a,p)=>a+(+p.amount||0),0)), pend=r2(ps.filter(p=>!C.confirmed(p)).reduce((a,p)=>a+(+p.amount||0),0));
+    return {id,share,sent,pend,done:sent+pend>=share-0.5}; });
+  return {c,cy,rows,total:r2(Object.values(sh).reduce((a,v)=>a+v,0))}; }
+function homeRent(){
+  const c=rentCfg(); if(!c.on||!(+c.amount>0)||!c.collector) return ""; const mine=myMember(); if(!mine) return "";
+  const st=rentStatus(), r=st.rows.find(x=>x.id===mine), isCol=mine===c.collector; if(!r&&!isCol) return "";
+  const when=st.cy.left>1?`بعد ${st.cy.left} يوم`:st.cy.left===1?"بكرة":st.cy.left===0?"النهارده":`متأخر ${-st.cy.left} يوم`;
+  const head_=`<div class="card-head"><h2 class="h">🏠 الإيجار — ${esc(st.cy.due)}</h2><span class="chip ${st.cy.left<0?"neg":st.cy.left<=c.remindDays?"warn":""}">${when}</span></div>`;
+  if(isCol){ const paid=st.rows.filter(x=>x.done).length, got=r2(st.rows.reduce((a,x)=>a+Math.min(x.share,x.sent+x.pend),0));
+    return `<section class="card rent-card">${head_}<p class="sub" style="margin:0 0 8px">إنت المسؤول عن التجميع · وصلك ${money(got)} من ${money(st.total)} · ${paid}/${st.rows.length} حوّلوا</p>
+      <div class="rent-list">${st.rows.map(x=>`<span class="rent-p ${x.done?"ok":""}">${x.done?"✅":"⏳"} ${esc(x.self?"إنت":shortName(x.id))} <b>${money(x.share)}</b></span>`).join("")}</div></section>`; }
+  const pi=payInfo(c.collector), ip=F("instapay")&&pi.instapay;
+  return `<section class="card rent-card">${head_}
+    ${r.done?`<p class="sub" style="margin:0">✅ حوّلت نصيبك ${money(r.share)} لـ ${esc(mName(c.collector))}${r.pend?" (مستني تأكيده)":""} — تمام كده 👌</p>`
+    :`<p class="sub" style="margin:0 0 10px">نصيبك <b>${money(r.share-r.sent-r.pend)}</b> — حوّله لـ <b>${esc(mName(c.collector))}</b> (المسؤول عن التجميع)</p>
+      <div class="actions">${ip?`<a class="btn insta sm" href="${esc(pi.instapay)}" target="_blank" rel="noopener noreferrer">${icon("wallet")} ادفع إنستاباي</a>`:""}${F("payments")&&canWrite()?`<button class="btn sm primary" data-act="rentPaid">${icon("check")} حوّلت</button>`:""}</div>`}</section>`; }
+async function rentReminders(){
+  const c=rentCfg(); if(S.rentChecked||!c.on||!(+c.amount>0)||!c.collector||!F("notifications")) return;
+  const mine=myMember(); if(!isAdmin()&&mine!==c.collector) return; S.rentChecked=true;
+  const st=rentStatus(), cy=st.cy, colU=uidOf(c.collector), colN=(mName(c.collector)||"").split(" ")[0];
+  // المصروف التلقائي يوم الميعاد
+  if(c.autoExp&&isAdmin()&&cy.left<=0){ const id=`rent_${cy.id}`; if(!S.expenses.some(e=>e.id===id)&&!(S.house.recSkip||[]).includes(id)){
+    const sh=rentShares(c); await fbSet(H("expenses",id),{title:`إيجار ${monthName(cy.id)}`,amount:r2(st.total),category:"إيجار",paidBy:c.collector,date:cy.due,month:cy.id,split:{mode:"custom",custom:sh,members:Object.keys(sh)},note:"الإيجار — اتضاف تلقائيًا يوم الميعاد",recurring:true,receiptId:null,createdBy:S.user.uid,createdAt:iso()}).then(()=>toast("اتضاف مصروف الإيجار تلقائيًا")).catch(e=>console.warn(e)); } }
+  if(cy.left>c.remindDays||cy.left<-3) return;
+  const lock=async k=>{ try{ await fbSet(H("audit",k),{at:iso(),uid:S.user.uid,action:"notify",col:"rent",refId:cy.id,before:null,after:null}); return true; }catch(_){ return false; } };
+  const late=st.rows.filter(x=>!x.done);
+  for(const x of late){ const u=uidOf(x.id); if(!u||!(await lock(`rent_${cy.id}_${x.id}_${cy.left}`))) continue;
+    const left=money(x.share-x.sent-x.pend), w=cy.left>1?`فاضل ${cy.left} أيام`:cy.left===1?"بكرة":cy.left===0?"النهارده":"اتأخرنا";
+    pushSend([u],`🏠 الإيجار ${w}`,`حوّل نصيبك ${left} لـ ${colN} — هو اللي بيجمّع. ${cy.left<0?"صاحب الشقة بيسأل 👀":"شكرًا يا كبير 🙏"}`,"home","bills"); }
+  if(c.notifyCollector&&colU&&cy.left<=1&&(await lock(`rent_${cy.id}_col_${cy.left}`)))
+    pushSend([colU],`🏠 تحصيل الإيجار — ${cy.left===1?"بكرة":cy.left===0?"النهارده":"متأخر"}`,late.length?`لسه ما حوّلوش: ${late.map(x=>shortName(x.id)).join("، ")}`:"الكل حوّل نصيبه ✅",`home`,"bills");
+}
+function rentModal(){
+  const c=rentCfg(), sh=rentShares({...c,members:null,mode:"equal"}), ms=c.members&&c.members.length?c.members:active().map(m=>m.id);
+  modal(`<h3>🏠 الإيجار والتحصيل<button class="btn icon ghost" data-close>${icon("x")}</button></h3><div class="form">
+    <label class="toggle full"><span class="grow"><b>شغّال</b></span><span class="switch"><input type="checkbox" id="rOn" ${c.on?"checked":""}><span></span></span></label>
+    <label class="f">مبلغ الإيجار الشهري<input id="rAmt" type="number" min="0" value="${+c.amount||""}"></label>
+    <label class="f">يوم الدفع في الشهر<input id="rDay" type="number" min="1" max="28" value="${+c.dueDay||1}"></label>
+    <label class="f full">المسؤول عن التجميع (الكل بيحوّله)<select id="rCol"><option value="">— اختار —</option>${active().map(m=>`<option value="${m.id}" ${m.id===c.collector?"selected":""}>${esc(m.name)}</option>`).join("")}</select></label>
+    <label class="f">التقسيم<select id="rMode"><option value="equal" ${c.mode!=="custom"?"selected":""}>بالتساوي</option><option value="custom" ${c.mode==="custom"?"selected":""}>مبلغ لكل واحد</option></select></label>
+    <label class="f">التنبيه قبلها بـ (يوم)<input id="rRem" type="number" min="0" max="10" value="${+c.remindDays}"></label>
+    <div class="f full"><span>مين عليه الإيجار</span><div class="rent-mem">${active().map(m=>`<label class="rm-row"><input type="checkbox" data-rm="${m.id}" ${ms.includes(m.id)?"checked":""}><span class="grow">${esc(m.name)}</span><input type="number" min="0" class="rm-amt" data-ra="${m.id}" value="${r2(+c.custom?.[m.id]||0)||""}" placeholder="المبلغ"><span class="rm-eq tiny"></span></label>`).join("")}</div><span class="tiny" id="rSum"></span></div>
+    <label class="toggle full"><span class="grow"><b>ضيف مصروف الإيجار تلقائيًا يوم الميعاد</b><span class="tiny">باسم المسؤول ومتقسّم عليهم — تحويلاتهم بتصفّيه</span></span><span class="switch"><input type="checkbox" id="rAuto" ${c.autoExp?"checked":""}><span></span></span></label>
+    <label class="toggle full"><span class="grow"><b>ابعت للمسؤول مين لسه ما حوّلش</b></span><span class="switch"><input type="checkbox" id="rNC" ${c.notifyCollector?"checked":""}><span></span></span></label>
+   </div><div class="mfoot"><button class="btn primary" id="rSave">حفظ</button><button class="btn" data-close>إلغاء</button></div>`,ov=>{
+    const q=x=>ov.querySelector(x);
+    const upd=()=>{ const cus=q("#rMode").value==="custom", amt=+q("#rAmt").value||0, on=[...ov.querySelectorAll("[data-rm]")].filter(i=>i.checked).map(i=>i.dataset.rm);
+      ov.querySelectorAll(".rm-amt").forEach(i=>{ i.style.display=cus?"":"none"; i.disabled=!on.includes(i.dataset.ra); });
+      ov.querySelectorAll(".rm-eq").forEach(sp=>{ const id=sp.previousElementSibling.dataset.ra; sp.textContent=!cus&&on.includes(id)?money(amt/(on.length||1)):""; });
+      if(cus){ const t=on.reduce((a,id)=>a+(+ov.querySelector(`[data-ra="${id}"]`).value||0),0); q("#rSum").textContent=`المجموع ${money(t)}${amt&&Math.abs(t-amt)>0.5?` — مختلف عن الإيجار (${money(amt)}) ⚠️`:" ✓"}`; } else q("#rSum").textContent=on.length?`${on.length} أشخاص`:""; };
+    ov.addEventListener("input",upd); ov.addEventListener("change",upd); upd();
+    q("#rSave").onclick=()=>{ const on=[...ov.querySelectorAll("[data-rm]")].filter(i=>i.checked).map(i=>i.dataset.rm), mode=q("#rMode").value;
+      const v={on:q("#rOn").checked, amount:+q("#rAmt").value||0, dueDay:Math.min(28,Math.max(1,+q("#rDay").value||1)), collector:q("#rCol").value, members:on, mode, remindDays:Math.max(0,+q("#rRem").value||0), autoExp:q("#rAuto").checked, notifyCollector:q("#rNC").checked,
+        custom:Object.fromEntries(on.map(id=>[id,r2(+ov.querySelector(`[data-ra="${id}"]`).value||0)]))};
+      if(v.on&&(!v.amount||!v.collector||!on.length)) return toast("اكتب المبلغ واختار المسؤول والأعضاء");
+      if(mode==="custom") v.amount=r2(Object.values(v.custom).reduce((a,b)=>a+b,0));
+      run(async()=>{ await updateDoc(doc(db,"houses",S.hid),{rentCfg:v}); S.rentChecked=false; closeModal(); },"اتحفظ إعداد الإيجار"); }; });
+}
 async function billReminders(){
   if(S.billsChecked||!F("recurring")||!F("notifications")||!canWrite()) return; S.billsChecked=true;
   const t=today(), m=monthOf(t), day=+t.slice(8,10), last=new Date(+t.slice(0,4),+t.slice(5,7),0).getDate();
@@ -319,8 +429,8 @@ const NAV=[
   ["home","الرئيسية","home",null],["notifs","الإشعارات","bell","notifications"],["expenses","المصاريف","receipt",null],["payments","التسويات","swap","payments"],["loans","السلف","hand","loans"],["fund","الصندوق","piggy","fund"],
   ["shopping","المشتريات","cart","shopping"],["prices","الأسعار","tag","prices"],["jar","حصالة الإيجار","piggy","rentJar"],["booking","الحجز","washer","booking"],["weekly","تقرير الأسبوع","sparkle","weekly"],["chores","المهام","broom","chores"],["guests","الضيوف","guest","guests"],["board","الإعلانات","mega","board"],["polls","التصويت","poll","polls"],
   ["meters","العدادات","bolt","meters"],["deposits","التأمين والعهد","shield","deposits"],["contacts","أرقام وقوانين","phone","contacts"],
-  ["members","الأعضاء","users",null],["stats","الإحصائيات","chart","stats"],["closing","قفل الشهر","file","closing"],["activity","النشاط","clock","activity"],["audit","سجل التعديلات","history","audit"],["settings","الإدارة","gear","@admin"]];
-const navItems = () => NAV.filter(([, , , f])=> f===null || (f==="@admin"?isAdmin():F(f)));
+  ["members","الأعضاء","users",null],["stats","الإحصائيات","chart","stats"],["closing","قفل الشهر","file","closing"],["activity","النشاط","clock","activity"],["audit","سجل التعديلات","history","audit"],["settings","الإدارة","gear","@admin"],["super","لوحة السوبر","shield","@super"]];
+const navItems = () => NAV.filter(([, , , f])=> f===null || (f==="@super"?isSuper():f==="@admin"?isAdmin():F(f)));
 function badgeFor(v){ if(v==="notifs") return unread(); if(v==="loans") return F("loans")?pendingLoans().length:0; if(v==="payments") return pendingForMe().length; if(v==="shopping") return S.shopping.filter(x=>!x.bought).length; if(v==="fund") return pendingFund().length; return 0; }
 function go(v){ if(v==="notifs"&&F("notifications")&&S.user){ S.seenBefore=me().seenAt||""; updateDoc(H("users",S.user.uid),{seenAt:iso()}).catch(()=>{}); } S.view=v; closeModal(); render(); window.scrollTo({top:0}); }
 
@@ -361,7 +471,7 @@ function render(){
   if(ready) bindView();
 }
 function viewHtml(){
-  const V={account,booking:bookingView,prices:pricesView,jar:jarView,weekly:weeklyView,home,notifs,expenses,payments,loans,fund,shopping,chores,guests,board,polls,meters,deposits,contacts,members,stats,closing,activity,audit:auditView,settings};
+  const V={account,super:superView,booking:bookingView,prices:pricesView,jar:jarView,weekly:weeklyView,home,notifs,expenses,payments,loans,fund,shopping,chores,guests,board,polls,meters,deposits,contacts,members,stats,closing,activity,audit:auditView,settings};
   const head=(t,s,tools="")=>`<div class="topbar"><div><h1>${t}</h1>${s?`<div class="sub">${s}</div>`:""}</div><div class="tools">${tools}</div></div>`;
   return (V[S.view]||home)(head);
 }
@@ -394,10 +504,18 @@ function settleCard(p){
    </div>${ip&&payer&&!info.instapay&&!info.ipa&&!info.wallet?`<div class="tiny">${esc(mName(p.to))} لسه ما حطّش بيانات الدفع.</div>`:""}</div>`;
 }
 const splitLabel=e=>{ const sp=e.split||{}; if(sp.mode==="custom") return "مبالغ مخصّصة"; const n=(sp.members||[]).length; return sp.mode==="weight"?`بالأوزان على ${n}`:(n===active().length?"بالتساوي على الكل":`بالتساوي على ${n}`); };
+// مين مشارك في المصروف ونصيب كل واحد — شيبس صغيرة بتلف على الموبايل
+function whoLine(e){
+  const sh=Object.entries(C.shares(e,S.roster)).filter(([,v])=>v>0.004); if(!sh.length) return "";
+  const mine=myMember(), all=active().length, eq=sh.every(([,v])=>Math.abs(v-sh[0][1])<0.01);
+  const fmt=v=>r2(v).toLocaleString("ar-EG",{maximumFractionDigits:1});
+  if(eq&&sh.length===all&&all>2) return `<div class="who"><span class="who-c all">👥 الكل (${all}) · ${fmt(sh[0][1])} لكل واحد</span></div>`;
+  return `<div class="who">${sh.map(([id,v])=>`<span class="who-c${id===mine?" me":""}">${esc(id===mine?"إنت":shortName(id))} <b>${fmt(v)}</b></span>`).join("")}</div>`;
+}
 function expRows(list,compact){
   if(!list.length) return emptyBox("receipt","مفيش مصاريف هنا", canAddExp()?"دوس + وسجّل أول فاتورة.":"");
   return `<div class="list">${list.map(e=>`<div class="row-item"><div class="ic-round ${e.paidBy===FUND?"ins":"acc"}">${icon(e.paidBy===FUND?"piggy":"receipt")}</div>
-    <div class="grow"><b>${esc(e.title)}</b><div class="tiny">${esc(e.date)} · ${esc(e.category||"أخرى")} · دفعه ${esc(mName(e.paidBy))} · ${splitLabel(e)}${e.recurring?" · ثابت":""}${locked(e.date)?" · مقفول":""}</div>${e.note?`<div class="sub">${esc(e.note)}</div>`:""}</div>
+    <div class="grow"><b>${esc(e.title)}</b><div class="tiny">${esc(e.date)} · ${esc(e.category||"أخرى")} · دفعه ${esc(mName(e.paidBy))}${e.recurring?" · ثابت":""}${locked(e.date)?" · مقفول":""}</div>${whoLine(e)}${e.note?`<div class="sub">${esc(e.note)}</div>`:""}</div>
     <div style="display:grid;gap:6px;justify-items:end"><span class="amt">${money(e.amount)}</span>
     ${compact?"":`<div class="actions">${e.receiptId&&F("receipts")?`<button class="btn sm icon" data-act="viewReceipt" data-id="${e.receiptId}" title="الإيصال">${icon("image")}</button>`:""}${canModify(e)?`<button class="btn sm icon" data-act="editExp" data-id="${e.id}" title="تعديل">${icon("edit")}</button><button class="btn sm icon danger" data-act="delExp" data-id="${e.id}" title="حذف">${icon("trash")}</button>`:""}</div>`}</div></div>`).join("")}</div>`;
 }
@@ -451,7 +569,7 @@ function home(head){
   const fundBal = F("fund") ? -(bAll[FUND]?.net||0) : null;
   const heroVal = mine ? Math.abs(myNet) : totM;
   const heroLbl = mine ? (myNet>0.009?"ليك عند السكن":myNet<-0.009?"عليك للسكن":"حسابك متصفّي") : `مصاريف ${monthName(m)}`;
-  return `${installCard()}${linkBanner()}
+  return `${installCard()}${linkBanner()}${debtCard()}${homeRent()}
   <section class="hero"><div class="l">${heroLbl}</div><div class="big num">${money(heroVal)}</div>
     <div class="row"><span class="pill">مصاريف ${esc(monthName(m))} ${money(totM)}</span>${fundBal!==null?`<span class="pill">الصندوق ${money(fundBal)}</span>`:""}${openPolls?`<button class="pill pill-btn" data-act="openPoll">🗳 ${openPolls} تصويت مستني صوتك</button>`:""}</div>
     <div class="row">${canAddExp()?`<button class="btn" data-act="addExp">${icon("plus")} مصروف</button>`:""}${mine&&F("statement")?`<button class="btn ghost" data-act="statement" data-id="${mine}">${icon("receipt")} كشف حسابي</button>`:""}</div></section>
@@ -652,9 +770,73 @@ function account(head){
     ${row(isDark()?"moon":"sun","الوضع الغامق",isDark()?"شغّال":"مقفول",sw(isDark()),'data-act="theme"')}
     ${canInstall()?row("download","ثبّت التطبيق","أيقونة على الشاشة الرئيسية زي أي أبلكيشن","",'data-act="installApp"'):""}
     ${Object.keys(S.memberships).length>1?`<label class="set-row"><span class="set-ic">${icon("home")}</span><span class="grow"><b>السكن الحالي</b><span class="tiny">بدّل بين السكنات</span></span><select id="accHouse" class="set-sel">${Object.entries(S.memberships).map(([id,n])=>`<option value="${id}" ${id===S.hid?"selected":""}>${esc(n)}</option>`).join("")}</select></label>`:""}
+    ${isSuper()?row("shield","لوحة السوبر أدمن","استهلاك الداتا · النسخ · التنضيف","",'data-go="super"'):""}
     ${row("plus","سكن جديد أو انضم بكود","","",'data-act="newHouse"')}
     ${row("logout","تسجيل خروج","",`<span></span>`,'data-act="logout"',"danger")}
   </section>`;
+}
+/* ---------------- لوحة السوبر أدمن ----------------
+   للسوبر بس: استهلاك الداتا مقابل حدود Firebase المجانية، النسخ الاحتياطية، وأدوات التنضيف.
+   المسح بيتعمل على دفعات (writeBatch) من غير ما يملّى سجل التعديلات. */
+const FREE={store:1024**3, reads:50000, writes:20000, dels:20000};
+const kb=n=>n>=1048576?(n/1048576).toLocaleString("ar-EG",{maximumFractionDigits:2})+" ميجا":n>=1024?Math.round(n/1024).toLocaleString("ar-EG")+" كيلو":Math.round(n).toLocaleString("ar-EG")+" بايت";
+const SUP_AR={roster:"السكان",expenses:"المصاريف",payments:"التحويلات",fund:"الصندوق",shopping:"المشتريات",chores:"المهام",notes:"الإعلانات",polls:"التصويتات",meters:"العدادات",items:"العهد",contacts:"الأرقام",guests:"الضيوف",loans:"السلف",closings:"قفل الشهور",prices:"الأسعار",jar:"الحصالة",bookings:"الحجوزات",users:"الحسابات",audit:"سجل التعديلات",receipts:"صور الإيصالات",backups:"النسخ الاحتياطية"};
+const ago=m=>{ const d=new Date(); d.setMonth(d.getMonth()-m); return d.toISOString(); };
+async function superScan(){
+  if(S.sup?.busy) return; S.sup={...(S.sup||{}),busy:true}; render();
+  try{ const r={};
+    const rs=await getDocs(HC("receipts")); let rb=0, old3=0; rs.forEach(d=>{ const x=d.data(); rb+=(x.data||"").length*0.75; if((x.createdAt||"")<ago(3)) old3++; });
+    r.receipts={n:rs.size,b:rb,old3};
+    const ac=await getCountFromServer(HC("audit")), aold=await getCountFromServer(query(HC("audit"),where("at","<",ago(3))));
+    r.audit={n:ac.data().count,old3:aold.data().count};
+    r.at=iso(); S.sup={scan:r,busy:false};
+  }catch(e){ S.sup={...(S.sup||{}),busy:false}; fail(e); } render();
+}
+async function bulkDel(refs,label){
+  let n=0; for(let i=0;i<refs.length;i+=400){ const b=writeBatch(db); refs.slice(i,i+400).forEach(r=>b.delete(r)); await b.commit(); n+=Math.min(400,refs.length-i); }
+  await audit("cleanup",{col:"house",id:S.hid},null,{what:label,count:n}); toast(`اتمسح ${n.toLocaleString("ar-EG")} — ${label}`); S.sup=null; superScan();
+}
+function superView(head){
+  if(!isSuper()) return head("لوحة السوبر أدمن","")+emptyBox("lock","اللوحة دي للسوبر أدمن بس","");
+  const sz=k=>JSON.stringify(S[k]||[]).length;
+  const cols=BK_COLS.filter(k=>Array.isArray(S[k])).map(k=>[k,S[k].length,sz(k)]);
+  cols.push(["users",Object.keys(S.users).length,JSON.stringify(S.users).length]);
+  const sc=S.sup?.scan; const bks=S.house.backups||[]; const bkB=bks.reduce((a,x)=>a+(+x.size||0),0);
+  if(sc){ cols.push(["receipts",sc.receipts.n,sc.receipts.b],["audit",sc.audit.n,sc.audit.n*600]); }
+  cols.push(["backups",bks.length,bkB]);
+  const total=cols.reduce((a,c)=>a+c[2],0)*1.4; // تقدير: Firestore بيزوّد فهارس ومفاتيح
+  const pct=Math.min(100,total/FREE.store*100), mx=Math.max(1,...cols.map(c=>c[2]));
+  const docs=cols.reduce((a,c)=>a+c[1],0);
+  const devs=Object.values(S.users).reduce((a,u)=>a+Object.keys(u.push||{}).length,0);
+  const act7=Object.values(S.users).filter(u=>u.lastActive&&u.lastActive>ago(0.25)).length;
+  const boughtN=S.shopping.filter(x=>x.bought).length, closedP=S.polls.filter(p=>p.closed).length, oldNotes=S.notes.filter(n=>!n.pinned&&(n.createdAt||"")<ago(2)).length;
+  const fb="https://console.firebase.google.com/project/"+firebaseConfig.projectId;
+  const tool=(ic,title,sub,n,act,dis)=>`<div class="sup-tool"><span class="set-ic">${icon(ic)}</span><div class="grow"><b>${title}</b><span class="tiny">${sub}</span></div><button class="btn sm danger" data-act="${act}" ${dis||!n?"disabled":""}>${n===null?"احسب الأول":"امسح "+(+n).toLocaleString("ar-EG")}</button></div>`;
+  return head("لوحة السوبر أدمن","استهلاك الداتا · النسخ · التنضيف — بتظهر ليك إنت بس",`<button class="btn" data-act="supScan" ${S.sup?.busy?"disabled":""}>${icon("history")} ${S.sup?.busy?"بيحسب…":"حدّث الأرقام"}</button>`)+`
+  <section class="sup-hero">
+    <div class="sup-ring" style="--p:${pct.toFixed(1)}"><b>${pct<0.1?"<0.1":pct.toLocaleString("ar-EG",{maximumFractionDigits:1})}٪</b><span>من 1 جيجا</span></div>
+    <div class="grow"><span class="tiny">المساحة المستخدمة (تقريبًا)</span><b class="sup-big">${kb(total)}</b>
+      <div class="sup-kpis"><span>${icon("file")} ${docs.toLocaleString("ar-EG")} سجل</span><span>${icon("users")} ${Object.keys(S.users).length} حساب · ${act7} نشط الأسبوع ده</span><span>${icon("bell")} ${devs} جهاز إشعارات</span></div>
+      ${sc?"":`<span class="tiny" style="opacity:.85">⚠️ صور الإيصالات وسجل التعديلات مش محسوبين — دوس «حدّث الأرقام»</span>`}</div>
+  </section>
+  <section class="card"><div class="card-head"><h2 class="h">${icon("chart")} الحدود المجانية لـ Firebase</h2><a class="btn sm" href="${fb}/usage" target="_blank" rel="noopener">الاستهلاك الفعلي ‹</a></div>
+    <div class="sup-limits"><div><span class="tiny">المساحة</span><b>1 جيجا</b></div><div><span class="tiny">قراءات/يوم</span><b>٥٠ ألف</b></div><div><span class="tiny">كتابات/يوم</span><b>٢٠ ألف</b></div><div><span class="tiny">مسح/يوم</span><b>٢٠ ألف</b></div></div>
+    <p class="tiny" style="margin:10px 0 0">العدّاد اليومي بيتصفّر الساعة 10 الصبح بتوقيت مصر تقريبًا. الأرقام الدقيقة في صفحة Usage.</p></section>
+  <section class="card"><div class="card-head"><h2 class="h">${icon("file")} الداتا بالتفصيل</h2><span class="tiny">${sc?"آخر حساب "+esc(fmtDT(sc.at)):""}</span></div>
+    <div class="sup-cols">${cols.filter(c=>c[1]>0).sort((a,b)=>b[2]-a[2]).map(([k,n,b])=>`<div class="sup-col"><span class="nm">${esc(SUP_AR[k]||k)}</span><i><u style="width:${Math.max(1.5,b/mx*100)}%"></u></i><span class="n">${n.toLocaleString("ar-EG")}</span><span class="b">${kb(b)}</span></div>`).join("")}</div></section>
+  <section class="card"><div class="card-head"><h2 class="h">${icon("shield")} النسخ الاحتياطية</h2><div class="actions"><button class="btn sm primary" data-act="backupNow">${icon("plus")} نسخة دلوقتي</button><button class="btn sm" data-act="backup">${icon("download")} نزّل JSON</button></div></div>
+    <p class="sub" style="margin:0 0 10px">نسخة تلقائية كل أسبوع · آخر نسخة: <b>${S.house.lastBackupAt?esc(fmtDT(S.house.lastBackupAt)):"لسه"}</b> · بيتحفظ آخر 12</p>
+    ${bks.length?`<div class="list">${bks.map(x=>`<div class="row-item sup-bk"><div class="grow"><b>${esc(fmtDT(x.at))}</b><span class="tiny">${x.auto?"تلقائية":"يدوي"} · ${kb(+x.size||0)} · ${(x.counts?.expenses||0).toLocaleString("ar-EG")} مصروف</span></div><div class="actions"><button class="btn sm icon" data-act="bkDownload" data-id="${x.id}" title="تنزيل">${icon("download")}</button><button class="btn sm" data-act="bkRestore" data-id="${x.id}">استرجاع</button><button class="btn sm icon danger" data-act="supDelBk" data-id="${x.id}" title="حذف">${icon("trash")}</button></div></div>`).join("")}</div>`:emptyBox("shield","مفيش نسخ لسه","دوس «نسخة دلوقتي».")}</section>
+  <section class="card"><div class="card-head"><h2 class="h">${icon("broom")} تنضيف ومسح</h2><span class="tiny">بيوفّر مساحة — المصاريف والحسابات نفسها مش بتتلمس</span></div>
+    <div class="sup-tools">
+      ${tool("image","صور إيصالات أقدم من 3 شهور","المصروف بيفضل، الصورة بس اللي بتتشال",sc?sc.receipts.old3:null,"supRcpt")}
+      ${tool("history","سجل التعديلات الأقدم من 3 شهور","سطر واحد بيتسجّل إن التنضيف حصل",sc?sc.audit.old3:null,"supAudit")}
+      ${tool("cart","المشتريات اللي اتشترت","بتختفي من القايمة",boughtN,"supBought")}
+      ${tool("poll","التصويتات المقفولة","",closedP,"supPolls")}
+      ${tool("mega","إعلانات أقدم من شهرين","غير المثبّتة بس",oldNotes,"supNotes")}
+      ${tool("shield","النسخ الاحتياطية القديمة","بيسيب آخر 3",Math.max(0,bks.length-3),"supOldBk")}
+    </div></section>
+  ${adminLinks()}`;
 }
 function members(head){
   const b=C.balances(data(),""), mine=myMember(), u=me();
@@ -666,10 +848,10 @@ function members(head){
     <div class="actions" style="margin-top:4px">${F("instapay")&&pi.instapay?`<a class="chip ins" href="${esc(pi.instapay)}" target="_blank" rel="noopener noreferrer">إنستاباي ↗</a>`:""}${F("instapay")&&pi.ipa?`<button class="chip ins" data-copy="${esc(pi.ipa)}">${esc(pi.ipa)}</button>`:""}</div></div>
     ${showBal?`<span class="amt num ${x.net>0.009?"pos":x.net<-0.009?"neg":""}">${money(x.net)}</span>`:""}
     <div class="actions">${F("statement")&&showBal?`<button class="btn sm icon" data-act="statement" data-id="${m.id}" title="كشف حساب">${icon("receipt")}</button>`:""}${isAdmin()?`<button class="btn sm icon" data-act="editMem" data-id="${m.id}" title="تعديل">${icon("edit")}</button>`:""}</div></div>`}).join("")}</div>`:onboarding()}</section>
-  ${isAdmin()?`<section class="card"><div class="card-head"><h2 class="h">الحسابات والصلاحيات</h2><span class="tiny">مين داخل الموقع ودوره</span></div><div class="list">${usersList.map(([uid,x])=>`<div class="row-item"><img class="avatar" alt="" src="${esc(x.photo||"")}" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"><div class="grow"><b>${esc(x.name||x.email||"مستخدم")}</b><div class="tiny">${esc(x.email||"")} · ${x.lastActive?"آخر ظهور "+esc(fmtDT(x.lastActive))+(x.device?" من "+esc(x.device):"")+" · ":""}${x.memberId?"مربوط بـ "+esc(mName(x.memberId)):"مش مربوط"}${uid===S.house.ownerUid?" · المالك":""}</div></div>
-    <div class="actions"><select data-role="${uid}" ${uid===S.house.ownerUid?"disabled":""} style="width:auto">${Object.entries(C.ROLES).map(([k,l])=>`<option value="${k}" ${x.role===k?"selected":""}>${l}</option>`).join("")}</select>
-    <select data-bind="${uid}" style="width:auto"><option value="">— الاسم —</option>${S.roster.map(m=>`<option value="${m.id}" ${x.memberId===m.id?"selected":""}>${esc(m.name)}</option>`).join("")}</select>
-    ${uid!==S.house.ownerUid?`<button class="btn sm icon danger" data-act="kick" data-id="${uid}" title="إخراج">${icon("x")}</button>`:""}</div></div>`).join("")}</div></section>`:""}`;
+  ${isAdmin()?`<section class="card"><div class="card-head"><h2 class="h">الحسابات والصلاحيات</h2><span class="tiny">${isSuper()?"إنت سوبر أدمن — تقدر تغيّر أي دور":"المدير يغيّر الأعضاء والمشاهدين بس"}</span></div><div class="list">${usersList.map(([uid,x])=>`<div class="row-item"><img class="avatar" alt="" src="${esc(x.photo||"")}" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"><div class="grow"><b>${esc(x.name||x.email||"مستخدم")}</b><div class="tiny">${esc(x.email||"")} · ${x.lastActive?"آخر ظهور "+esc(fmtDT(x.lastActive))+(x.device?" من "+esc(x.device):"")+" · ":""}${x.memberId?"مربوط بـ "+esc(mName(x.memberId)):"مش مربوط"}${uid===S.house.ownerUid?" · المالك":""}${x.role==="super"||uid===S.house.ownerUid?" · ⭐ سوبر":""}</div></div>
+    <div class="actions"><select data-role="${uid}" ${canManageUser(uid,x)?"":"disabled"} style="width:auto">${Object.entries(C.ROLES).filter(([k])=>isSuper()||!canManageUser(uid,x)||!HIGH(k)).map(([k,l])=>`<option value="${k}" ${(uid===S.house.ownerUid?"super":x.role)===k?"selected":""}>${l}</option>`).join("")}</select>
+    <select data-bind="${uid}" ${canManageUser(uid,x)||uid===S.user.uid?"":"disabled"} style="width:auto"><option value="">— الاسم —</option>${S.roster.map(m=>`<option value="${m.id}" ${x.memberId===m.id?"selected":""}>${esc(m.name)}</option>`).join("")}</select>
+    ${canManageUser(uid,x)?`<button class="btn sm icon danger" data-act="kick" data-id="${uid}" title="إخراج">${icon("x")}</button>`:""}</div></div>`).join("")}</div></section>`:""}`;
 }
 function stats(head){
   const m=S.f.month, list=S.expenses.filter(e=>!m||monthOf(e.date)===m), tot=list.reduce((a,e)=>a+(+e.amount||0),0);
@@ -718,7 +900,7 @@ function adminLinks(){
   const site=new URL("./",document.baseURI), gh=/^([^.]+)\.github\.io$/.exec(site.hostname), repo=gh?`https://github.com/${gh[1]}/${site.pathname.split("/")[1]}`:"";
   const CF="https://dash.cloudflare.com/47d9e30da654c87f02becca4cf728672";
   const g=(t,rows)=>`<div class="tiny" style="margin:12px 0 6px;font-weight:600">${t}</div><div class="list">${rows.filter(r=>r[1]).map(([l,u])=>`<a class="row-item" href="${u}" target="_blank" rel="noopener" style="text-decoration:none"><div class="grow"><b>${l}</b><div class="tiny" dir="ltr" style="text-align:left;overflow-wrap:anywhere">${u.replace(/^https:\/\//,"")}</div></div><span aria-hidden="true">↗</span></a>`).join("")}</div>`;
-  return `<section class="card"><div class="card-head"><h2 class="h">${icon("link")} روابط الإدارة</h2><span class="tiny">بتظهر للمدير بس</span></div>
+  return `<section class="card"><div class="card-head"><h2 class="h">${icon("link")} روابط الإدارة</h2><span class="tiny">للسوبر أدمن بس</span></div>
    ${g("الموقع",[["سكن",site.href],["حسابات (شخصي)",site.href+"hesabat/"],["GitHub — الكود",repo]])}
    ${g("Firebase — قاعدة البيانات",[["المشروع",fb+"/overview"],["الداتا",fb+"/firestore/databases/-default-/data"],["اليوزرات",fb+"/authentication/users"],["القواعد (الأمان)",fb+"/firestore/databases/-default-/rules"],["الاستهلاك (الليمت)",fb+"/firestore/databases/-default-/usage"]])}
    ${g("Cloudflare — الإشعارات",[["Worker الإشعارات",CF+"/workers/services/view/office-breakfast-push/production"],["Workers & Pages",CF+"/workers-and-pages"],["عنوان الـWorker",PUSH_URL]])}</section>`;
@@ -728,20 +910,20 @@ function settings(head){
   const thisM=monthOf(today()); const ms=[...new Set([thisM,...S.expenses.map(e=>monthOf(e.date))].filter(Boolean))].sort().reverse();
   const sw=(attr,key,on,title,sub)=>`<div class="toggle"><div class="grow"><b>${title}</b>${sub?`<span class="tiny">${sub}</span>`:""}</div><label class="switch"><input type="checkbox" ${attr}="${key}" ${on?"checked":""} aria-label="${esc(title)}"><span></span></label></div>`;
   const mp=h.meterPrices||{}; const fc=h.fundCfg||{};
-  return head("الإدارة","انت متحكم في كل حاجة — أي تغيير بيتطبّق على الكل فورًا")+
+  return head("الإدارة",isSuper()?"إنت سوبر أدمن — متحكم في كل حاجة":"إنت مدير — المزايا والصلاحيات والنسخ والحذف للسوبر أدمن بس")+
   `<section class="card"><div class="card-head"><h2 class="h">بيانات السكن</h2></div><div class="form">
     <label class="f">اسم السكن<input id="sName" value="${esc(h.name||"")}" maxlength="50"></label>
     <label class="f">العملة<select id="sCur">${["ج.م","ر.س","د.إ","د.ك","$","€"].map(c=>`<option ${c===cur()?"selected":""}>${c}</option>`).join("")}</select></label>
     <div class="full"><button class="btn primary" data-act="saveHouse">حفظ</button></div></div></section>
-  ${isAdmin()?adminLinks():""}
+  ${isSuper()?adminLinks():""}
   <div class="grid">
-   <section class="card"><div class="card-head"><h2 class="h">المزايا</h2><div class="actions"><button class="btn sm" data-act="simpleMode">الوضع البسيط</button><button class="btn sm" data-act="fullMode">كل المزايا</button></div></div><div class="toggle-list">${C.FEATURES.map(([k,t,s])=>sw("data-feat",k,f[k]!==false,t,s)).join("")}</div></section>
-   <section class="card"><div class="card-head"><h2 class="h">صلاحيات الأعضاء</h2><span class="tiny">المدير دايمًا يقدر يعمل كل حاجة</span></div><div class="toggle-list">${C.PERMS.map(([k,,t,s])=>sw("data-perm",k,!!p[k],t,s)).join("")}</div>
-    <p class="tiny" style="margin:12px 0 0">الأدوار: <b>مدير</b> يتحكم في كل حاجة · <b>عضو</b> حسب الصلاحيات دي · <b>مشاهد</b> يتفرّج بس. تغيّر دور أي حد من «الأعضاء».</p></section>
+   ${isSuper()?`<section class="card"><div class="card-head"><h2 class="h">المزايا</h2><div class="actions"><button class="btn sm" data-act="simpleMode">الوضع البسيط</button><button class="btn sm" data-act="fullMode">كل المزايا</button></div></div><div class="toggle-list">${C.FEATURES.map(([k,t,s])=>sw("data-feat",k,f[k]!==false,t,s)).join("")}</div></section>`:""}
+   ${isSuper()?`<section class="card"><div class="card-head"><h2 class="h">صلاحيات الأعضاء</h2><span class="tiny">المدير دايمًا يقدر يعمل كل حاجة</span></div><div class="toggle-list">${C.PERMS.map(([k,,t,s])=>sw("data-perm",k,!!p[k],t,s)).join("")}</div>
+    <p class="tiny" style="margin:12px 0 0">الأدوار: <b>مدير</b> يتحكم في كل حاجة · <b>عضو</b> حسب الصلاحيات دي · <b>مشاهد</b> يتفرّج بس. تغيّر دور أي حد من «الأعضاء».</p></section>`:""}
   </div>
   <section class="card"><div class="card-head"><h2 class="h">أنواع المصاريف</h2></div><div class="list">${cats().map((c,i)=>{ const n=S.expenses.filter(e=>e.category===c).length; return `<div class="row-item"><div class="grow"><b>${esc(c)}</b><div class="tiny">${n} مصروف</div></div>${n?'<span class="chip">مستخدم</span>':`<button class="btn sm icon danger" data-act="delCat" data-i="${i}">${icon("trash")}</button>`}</div>`; }).join("")}</div>
    <div class="actions" style="margin-top:12px"><input id="newCat" placeholder="نوع جديد" maxlength="30" style="flex:1 1 200px"><button class="btn primary" data-act="addCat">${icon("plus")} إضافة</button></div></section>
-  <section class="card"><div class="card-head"><h2 class="h">استيراد بيانات</h2></div><p class="sub" style="margin:0 0 12px">ارفع ملف نسخة احتياطية (JSON) فيه السكان والمصاريف والتحويلات، وهتتضاف للسكن ده.</p><label class="f">ملف JSON<input type="file" id="impFile" accept=".json,application/json"></label></section>
+  ${isSuper()?`<section class="card"><div class="card-head"><h2 class="h">استيراد بيانات</h2></div><p class="sub" style="margin:0 0 12px">ارفع ملف نسخة احتياطية (JSON) فيه السكان والمصاريف والتحويلات، وهتتضاف للسكن ده.</p><label class="f">ملف JSON<input type="file" id="impFile" accept=".json,application/json"></label></section>`:""}
   ${f.guests!==false?`<section class="card"><div class="card-head"><h2 class="h">الضيوف</h2></div><p class="sub" style="margin:0 0 12px">الفئات اللي الضيف بيزوّد فيها حصة المستضيف:</p><div class="checks">${cats().map(c=>`<label><input type="checkbox" data-gcat="${c}" ${guestCats().includes(c)?"checked":""}> ${c}</label>`).join("")}</div><div class="actions" style="margin-top:12px"><button class="btn primary" data-act="saveGuestCats">حفظ</button></div></section>`:""}
   <section class="card"><div class="card-head"><h2 class="h">كود الدعوة</h2></div><div class="actions"><button class="btn" data-act="invite">${icon("key")} عرض الكود واللينك</button><button class="btn" data-act="newCode">كود جديد (يلغي القديم)</button></div></section>
   ${f.recurring!==false?`<section class="card"><div class="card-head"><h2 class="h">الفواتير الثابتة</h2><div class="actions"><button class="btn sm" data-act="addRec">${icon("plus")} بند</button><button class="btn sm primary" data-act="applyRec" ${(h.recurring||[]).length?"":"disabled"}>أضفها لـ ${esc(monthName(thisM))}</button></div></div>
@@ -749,13 +931,18 @@ function settings(head){
   ${f.budgets!==false?`<section class="card"><div class="card-head"><h2 class="h">الميزانية الشهرية</h2></div><div class="form">${cats().map(c=>`<label class="f">${c}<input type="number" min="0" data-budget="${c}" value="${(h.budgets||{})[c]||""}"></label>`).join("")}<div class="full"><button class="btn primary" data-act="saveBudgets">حفظ</button></div></div></section>`:""}
   ${f.meters!==false?`<section class="card"><div class="card-head"><h2 class="h">أسعار العدادات</h2></div><div class="form">${["كهرباء","مياه","غاز"].map(t=>`<label class="f">${t} — سعر الوحدة<input type="number" min="0" step="0.01" data-mp="${t}" data-k="unit" value="${(mp[t]||{}).unit||""}"></label><label class="f">${t} — رسوم ثابتة<input type="number" min="0" step="0.01" data-mp="${t}" data-k="fixed" value="${(mp[t]||{}).fixed||""}"></label>`).join("")}<div class="full"><button class="btn primary" data-act="saveMeters">حفظ</button></div></div></section>`:""}
   ${f.fund?`<section class="card"><div class="card-head"><h2 class="h">الصندوق</h2></div><div class="form"><label class="f">الاشتراك الشهري للفرد<input id="fMonthly" type="number" min="0" value="${fc.monthly||""}"></label><div class="full"><button class="btn primary" data-act="saveFund">حفظ</button></div></div></section>`:""}
+  <section class="card"><div class="card-head"><h2 class="h">🏠 الإيجار والتحصيل</h2><button class="btn sm primary" data-act="rentCfg">${icon("gear")} الإعداد</button></div>
+   ${(()=>{ const c=rentCfg(); if(!c.on||!c.collector) return `<p class="sub" style="margin:0">مقفول — حدّد المبلغ ويوم الدفع والمسؤول عن التجميع ونصيب كل واحد، وكل واحد هيوصله تنبيه قبل الميعاد يحوّل نصيبه.</p>`;
+     const st=rentStatus(); return `<p class="sub" style="margin:0 0 8px">${money(st.total)} · يوم ${+c.dueDay} من كل شهر · بيجمّع ${esc(mName(c.collector))} · تنبيه قبلها بـ ${c.remindDays} يوم${c.autoExp?" · المصروف بيتضاف تلقائي":""}</p><div class="rent-list">${st.rows.map(x=>`<span class="rent-p ${x.done?"ok":""}">${x.done?"✅":"⏳"} ${esc(shortName(x.id))} <b>${money(x.share)}</b></span>`).join("")}</div>`; })()}</section>
+  <section class="card"><div class="card-head"><h2 class="h">😅 تنبيه الديون بهزار</h2></div><p class="sub" style="margin:0 0 10px">أي حد عليه أكتر من المبلغ ده بيوصله إشعار لطيف فيه هزار كل 3 أيام، وكارت في الرئيسية بتاعته.</p>
+   ${sw("data-debt","on",debtCfg().on,"شغّال","")}<div class="actions" style="margin-top:10px"><label class="f" style="flex:1 1 160px">لما يعدّي<input id="debtLimit" type="number" min="50" step="50" value="${+debtCfg().limit||500}"></label><button class="btn" data-act="saveDebt">حفظ</button><button class="btn" data-act="debtPreview">شوف مثال</button></div></section>
   <section class="card"><div class="card-head"><h2 class="h">قفل الشهور</h2></div><p class="sub" style="margin:0 0 12px">الشهر المقفول محدش يعدّل فيه غير المدير.</p><div class="checks">${ms.map(m=>`<label><input type="checkbox" data-lock="${m}" ${(h.lockedMonths||[]).includes(m)?"checked":""}> ${esc(monthName(m))}</label>`).join("")}</div></section>
-  <section class="card"><div class="card-head"><h2 class="h">النسخ الاحتياطية على Firebase</h2><button class="btn sm primary" data-act="backupNow">${icon("shield")} نسخة دلوقتي</button></div>
+  ${isSuper()?`<section class="card"><div class="card-head"><h2 class="h">النسخ الاحتياطية على Firebase</h2><button class="btn sm primary" data-act="backupNow">${icon("shield")} نسخة دلوقتي</button></div>
    <p class="sub" style="margin:0 0 12px">نسخة تلقائية كل أسبوع وقبل قفل أي شهر، وبيتحفظ آخر 12 نسخة. آخر نسخة: ${h.lastBackupAt?esc(fmtDT(h.lastBackupAt)):"لسه"}.</p>
    ${(h.backups||[]).length?`<div class="list">${h.backups.map(b=>`<div class="row-item"><div class="ic-round acc">${icon("shield")}</div><div class="grow"><b>${esc(fmtDT(b.at))}</b><div class="tiny">${b.auto?"تلقائية":"يدوية"} · ${b.counts?.expenses??0} مصروف · ${b.counts?.payments??0} تحويل · ${Math.round((b.size||0)/1024)} KB</div></div><div class="actions"><button class="btn sm icon" data-act="bkDownload" data-id="${b.id}" title="تنزيل">${icon("download")}</button><button class="btn sm" data-act="bkRestore" data-id="${b.id}">استرجاع</button></div></div>`).join("")}</div>`:emptyBox("shield","مفيش نسخ لسه")}
-   <p class="tiny" style="margin:12px 0 0">صور الإيصالات مش داخلة في النسخة علشان حجمها.</p></section>
+   <p class="tiny" style="margin:12px 0 0">صور الإيصالات مش داخلة في النسخة علشان حجمها.</p></section>`:""}
   <section class="card"><div class="card-head"><h2 class="h">البيانات</h2></div><div class="actions"><button class="btn" data-act="backup">${icon("download")} نسخة احتياطية JSON</button><button class="btn" data-act="csv">${icon("download")} المصاريف CSV</button></div></section>
-  <section class="card"><div class="card-head"><h2 class="h neg">منطقة الخطر</h2></div><div class="actions">${isOwner()?`<button class="btn danger" data-act="deleteHouse">${icon("trash")} حذف السكن نهائيًا</button>`:`<button class="btn danger" data-act="leave">${icon("door")} خروج من السكن</button>`}</div></section>`;
+  ${isSuper()?`<section class="card"><div class="card-head"><h2 class="h neg">منطقة الخطر</h2></div><div class="actions">${isOwner()?`<button class="btn danger" data-act="deleteHouse">${icon("trash")} حذف السكن نهائيًا</button>`:`<button class="btn danger" data-act="leave">${icon("door")} خروج من السكن</button>`}</div></section>`:""}`;
 }
 
 /* ---------------- categories, person view, import ---------------- */
@@ -1022,7 +1209,7 @@ function autoRecurring(){
     setDoc(H("expenses",id),{title:r.title,amount:r2(r.amount),category:r.category,paidBy:r.paidBy,date,month:m,split:{mode:r.mode,members:active().map(x=>x.id)},note:"بند شهري ثابت — اتضاف تلقائيًا",recurring:true,receiptId:null,createdBy:S.user.uid,createdAt:iso()})
       .then(()=>toast(`اتضاف «${r.title}» تلقائيًا`)).catch(e=>console.warn(e)); }
 }
-function afterData(){ if(!S.user||!S.hid||!S.house) return; if(!["house","users","roster","expenses","payments"].every(k=>S.loaded[k])) return; autoRecurring(); billReminders(); monthlyStatement(); setTimeout(()=>pollPopup(),1200); if(!S.pushTried&&pushOk()&&Notification.permission==="granted"){ S.pushTried=true; pushSubscribe().then(()=>{ if(S.view==="notifs") render(); }); } sysNotify(); touchActive(); syncClaims();
+function afterData(){ if(!S.user||!S.hid||!S.house) return; if(!["house","users","roster","expenses","payments"].every(k=>S.loaded[k])) return; autoRecurring(); billReminders(); debtNudges(); rentReminders(); monthlyStatement(); setTimeout(()=>pollPopup(),1200); if(!S.pushTried&&pushOk()&&Notification.permission==="granted"){ S.pushTried=true; pushSubscribe().then(()=>{ if(S.view==="notifs") render(); }); } sysNotify(); touchActive(); syncClaims();
   if(pendingFast&&!document.querySelector("#modalRoot .overlay")){ const p=pendingFast; pendingFast=null; fastExp(p.text); } autoBackup(false); }
 /* ربط الحساب باسم ساكن — الاسم بيتحجز في claims في نفس العملية (القواعد بتمنع الانتحال) */
 const claimOf = mid => (S.claims||[]).find(c=>c.id===mid);
@@ -1509,6 +1696,7 @@ function bindView(){
   on("fPerson","change",e=>{ S.f.person=e.target.value; render(); });
   on("pQ","input",e=>{ S.f.pq=e.target.value; clearTimeout(bindView.p); bindView.p=setTimeout(()=>{ const pos=e.target.selectionStart; e.target.blur(); render(); const q=document.getElementById("pQ"); if(q){ q.focus(); q.setSelectionRange(pos,pos);} },300); });
   const c=document.getElementById("content");
+  c.querySelectorAll("[data-debt]").forEach(i=>i.onchange=()=>upHouse({"debtNudge.on":i.checked},i.checked?"التنبيه اتشغّل":"التنبيه اتقفل"));
   c.querySelectorAll("[data-feat]").forEach(i=>i.onchange=()=>upHouse({["features."+i.dataset.feat]:i.checked},i.checked?"اتشغّلت":"اتقفلت"));
   c.querySelectorAll("[data-perm]").forEach(i=>i.onchange=()=>upHouse({["perms."+i.dataset.perm]:i.checked},"اتحفظت الصلاحية"));
   c.querySelectorAll("[data-lock]").forEach(i=>i.onchange=()=>{ const s=new Set(S.house.lockedMonths||[]); i.checked?s.add(i.dataset.lock):s.delete(i.dataset.lock); upHouse({lockedMonths:[...s]},i.checked?"الشهر اتقفل":"الشهر اتفتح"); });
@@ -1668,6 +1856,20 @@ function handle(a,b={dataset:{}}){
     case "csv": return exportCsv();
     case "backup": return backup();
     case "backupNow": return autoBackup(true);
+    case "supScan": return superScan();
+    case "rentCfg": return isAdmin()&&rentModal();
+    case "rentPaid": { const c=rentCfg(), st=rentStatus(), r=st.rows.find(x=>x.id===myMember()); if(!r) return; return payModal(null,{from:r.id,to:c.collector,amount:r2(r.share-r.sent-r.pend)}); }
+    case "saveDebt": { const v=+document.getElementById("debtLimit").value; if(!(v>0)) return toast("اكتب مبلغ صح"); return upHouse({"debtNudge.limit":v,"debtNudge.on":debtCfg().on},"اتحفظ"); }
+    case "debtPreview": { const bb=C.balances(data(),""); const mid=active().map(m=>m.id).sort((x,y)=>(bb[x]?.net||0)-(bb[y]?.net||0))[0]; if(!mid) return; const [t,b]=debtJoke(mid,Math.floor(Math.random()*99)); return modal(`<h3>${esc(t)}<button class="btn icon ghost" data-close>${icon("x")}</button></h3><p class="sub" style="margin:0">${esc(b)}</p><p class="tiny" style="margin-top:10px">مثال على أكتر واحد عليه — كل مرة بتطلع رسالة مختلفة.</p>`); }
+    case "supDelBk": return isSuper()&&confirmBox("تحذف النسخة دي؟","احذف",()=>run(async()=>{ await fbDel(H("backups",id)); await fbUpd(doc(db,"houses",S.hid),{backups:(S.house.backups||[]).filter(x=>x.id!==id)}); },"اتحذفت النسخة"));
+    case "supOldBk": { const bk=S.house.backups||[], old=bk.slice(3); return isSuper()&&old.length&&confirmBox(`تحذف ${old.length} نسخة قديمة؟`,"احذف",()=>run(async()=>{ for(const x of old) await fbDel(H("backups",x.id)).catch(()=>{}); await fbUpd(doc(db,"houses",S.hid),{backups:bk.slice(0,3)}); },"اتحذفت النسخ القديمة")); }
+    case "supBought": { const l=S.shopping.filter(x=>x.bought); return isSuper()&&confirmBox(`تمسح ${l.length} حاجة اتشترت؟`,"امسح",()=>run(()=>bulkDel(l.map(x=>H("shopping",x.id)),"مشتريات اتشترت"))); }
+    case "supPolls": { const l=S.polls.filter(p=>p.closed); return isSuper()&&confirmBox(`تمسح ${l.length} تصويت مقفول؟`,"امسح",()=>run(()=>bulkDel(l.map(x=>H("polls",x.id)),"تصويتات مقفولة"))); }
+    case "supNotes": { const l=S.notes.filter(n=>!n.pinned&&(n.createdAt||"")<ago(2)); return isSuper()&&confirmBox(`تمسح ${l.length} إعلان قديم؟`,"امسح",()=>run(()=>bulkDel(l.map(x=>H("notes",x.id)),"إعلانات قديمة"))); }
+    case "supAudit": return isSuper()&&confirmBox("تمسح سجل التعديلات الأقدم من 3 شهور؟","امسح",()=>run(async()=>{ const q2=await getDocs(query(HC("audit"),where("at","<",ago(3)))); await bulkDel(q2.docs.map(d=>d.ref),"سجل تعديلات قديم"); }),"هيفضل آخر 3 شهور بس.");
+    case "supRcpt": return isSuper()&&confirmBox("تمسح صور الإيصالات الأقدم من 3 شهور؟","امسح الصور",()=>run(async()=>{ const q2=await getDocs(query(HC("receipts"),where("createdAt","<",ago(3)))); const ids=new Set(q2.docs.map(d=>d.id));
+        const exps=S.expenses.filter(e=>ids.has(e.receiptId)); for(let i=0;i<exps.length;i+=400){ const b=writeBatch(db); exps.slice(i,i+400).forEach(e=>b.update(H("expenses",e.id),{receiptId:deleteField()})); await b.commit(); }
+        await bulkDel(q2.docs.map(d=>d.ref),"صور إيصالات قديمة"); }),"المصاريف نفسها بتفضل — الصور بس اللي بتتشال.");
     case "bkDownload": return (async()=>{ try{ const s2=await getDoc(H("backups",id)); if(!s2.exists()) return toast("النسخة مش موجودة"); download(`sakan-backup-${id.slice(0,10)}.json`,s2.data().data,"application/json"); }catch(e){ fail(e); } })();
     case "bkRestore": return (async()=>{ try{ const s2=await getDoc(H("backups",id)); if(!s2.exists()) return toast("النسخة مش موجودة"); importData(JSON.parse(s2.data().data),true); }catch(e){ fail(e); } })();
     case "leave": return confirmBox("تخرج من السكن ده؟","خروج",()=>run(async()=>{ await unlinkAndRemove(S.user.uid); await setDoc(doc(db,"memberships",S.user.uid),{houses:{[S.hid]:deleteField()}},{merge:true}); S.hid=null; },"خرجت من السكن"));

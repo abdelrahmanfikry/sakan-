@@ -403,3 +403,56 @@ body.has-upd{padding-bottom:64px}
 .acc-row{width:100%;display:flex;align-items:center;gap:12px;border:0;background:linear-gradient(135deg,var(--hero-a),var(--hero-b));color:var(--hero-ink);border-radius:16px;padding:12px 14px;margin-bottom:12px;text-align:right;cursor:pointer;font:inherit}
 .acc-row .grow{display:grid;flex:1;min-width:0}.acc-row .tiny{color:inherit;opacity:.85}
 .acc-row .avatar{width:44px;height:44px;border-radius:50%;object-fit:cover;border:2px solid rgba(255,255,255,.5)}
+
+/* المشاركين في المصروف */
+.who{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.who-c{display:inline-flex;align-items:center;gap:3px;font-size:.7rem;line-height:1.4;padding:2px 8px;border-radius:999px;background:var(--surface2);color:var(--muted);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.who-c b{display:inline!important;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+.who-c.me{background:var(--accent-soft);color:var(--accent)}.who-c.me b{color:var(--accent)}
+.who-c.all{background:var(--accent-soft);color:var(--accent)}
+
+/* لوحة السوبر أدمن */
+.sup-hero{display:flex;gap:16px;align-items:center;padding:18px;border-radius:22px;color:var(--hero-ink);background:linear-gradient(135deg,#7c3aed,var(--hero-b));box-shadow:var(--shadow);margin-bottom:14px}
+.sup-hero .grow{display:grid;gap:4px;min-width:0}.sup-hero .tiny{color:inherit;opacity:.85}
+.sup-big{font-family:var(--f-display);font-size:1.6rem;line-height:1.2}
+.sup-ring{--p:0;flex:none;width:96px;height:96px;border-radius:50%;display:grid;place-content:center;text-align:center;background:radial-gradient(closest-side,rgba(0,0,0,.25) 78%,transparent 80% 100%),conic-gradient(#fff calc(var(--p)*1%),rgba(255,255,255,.2) 0)}
+.sup-ring b{font-family:var(--f-display);font-size:1.05rem}.sup-ring span{font-size:.65rem;opacity:.85}
+.sup-kpis{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.sup-kpis span{display:inline-flex;align-items:center;gap:4px;font-size:.72rem;padding:3px 9px;border-radius:999px;background:rgba(255,255,255,.16)}
+.sup-kpis .i{width:13px;height:13px}
+.sup-limits{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.sup-limits>div{display:grid;gap:2px;padding:10px 8px;border-radius:12px;background:var(--surface2);text-align:center}
+.sup-limits b{font-family:var(--f-display);font-size:.95rem}
+.sup-cols{display:grid;gap:7px}
+.sup-col{display:grid;grid-template-columns:92px 1fr 44px 66px;align-items:center;gap:8px;font-size:.8rem}
+.sup-col .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sup-col i{height:8px;border-radius:4px;background:var(--surface2);overflow:hidden}
+.sup-col u{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,#7c3aed,var(--hero-b))}
+.sup-col .n{color:var(--muted);text-align:center;font-variant-numeric:tabular-nums}.sup-col .b{text-align:left;font-variant-numeric:tabular-nums;font-size:.72rem;color:var(--muted)}
+.sup-tools{display:grid;gap:2px}
+.sup-tool{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.sup-tool:first-child{border-top:0}
+.sup-tool .grow{display:grid;flex:1;min-width:0}
+.sup-tool .btn{white-space:nowrap}
+.sup-bk .actions{flex-wrap:nowrap}
+@media (max-width:420px){.sup-limits{grid-template-columns:1fr 1fr}.sup-col{grid-template-columns:78px 1fr 34px 58px}.sup-hero{padding:14px;gap:12px}.sup-ring{width:80px;height:80px}}
+.sup-tool b{font-size:.9rem;line-height:1.35}
+
+/* كارت الديون بهزار */
+.debt-card{display:flex;align-items:center;gap:12px;padding:14px;margin-bottom:14px;border-radius:18px;background:linear-gradient(135deg,var(--warn-soft),var(--neg-soft));border:1px dashed var(--neg);color:var(--ink)}
+.debt-card .grow{display:grid;gap:2px;min-width:0}
+.debt-card b{font-size:.95rem}.debt-card span{font-size:.8rem;color:var(--muted)}
+.dc-emoji{font-size:2rem;animation:dcw 2.4s ease-in-out infinite}
+@keyframes dcw{0%,100%{transform:rotate(0)}20%{transform:rotate(-12deg)}40%{transform:rotate(10deg)}60%{transform:rotate(0)}}
+@media (prefers-reduced-motion:reduce){.dc-emoji{animation:none}}
+
+/* الإيجار والتحصيل */
+.rent-card{border-inline-start:4px solid var(--accent)}
+.rent-list{display:flex;flex-wrap:wrap;gap:5px}
+.rent-p{display:inline-flex;align-items:center;gap:4px;font-size:.72rem;padding:3px 9px;border-radius:999px;background:var(--warn-soft);color:var(--warn);white-space:nowrap}
+.rent-p b{font-weight:600}.rent-p.ok{background:var(--pos-soft);color:var(--pos)}
+.rent-mem{display:grid;gap:4px;margin-top:6px}
+.rm-row{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:10px;font-size:.88rem}
+.rm-row .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rm-amt{width:96px!important;flex:none;padding:6px 8px!important}
+.chip.warn{background:var(--warn-soft);color:var(--warn)}

@@ -52,7 +52,7 @@ export const PERMS = [
 ];
 export const DEFAULT_PERMS = Object.fromEntries(PERMS.map(([k, d]) => [k, d]));
 
-export const ROLES = { admin: "مدير", member: "عضو", viewer: "مشاهد" };
+export const ROLES = { super: "سوبر أدمن", admin: "مدير", member: "عضو", viewer: "مشاهد" };
 
 export const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 export const r2 = n => Math.round((+n || 0) * 100) / 100;

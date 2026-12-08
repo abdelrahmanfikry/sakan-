@@ -9,8 +9,11 @@ service cloud.firestore {
     function up(h) { return /databases/$(database)/documents/houses/$(h)/users/$(request.auth.uid); }
     function isMember(h) { return authed() && exists(up(h)); }
     function myRole(h) { return get(up(h)).data.role; }
-    function isAdmin(h) { return isMember(h) && myRole(h) == 'admin'; }
-    function isWriter(h) { return isMember(h) && myRole(h) in ['admin', 'member']; }
+    // سوبر أدمن = المالك أو اللي دوره super — المدير تحته
+    function isSuper(h) { return isMember(h) && (myRole(h) == 'super' || house(h).ownerUid == request.auth.uid); }
+    function isAdmin(h) { return isMember(h) && (myRole(h) in ['admin', 'super'] || house(h).ownerUid == request.auth.uid); }
+    function isWriter(h) { return isAdmin(h) || (isMember(h) && myRole(h) == 'member'); }
+    function high(r) { return r in ['admin', 'super']; }
     function myMember(h) { return get(up(h)).data.get('memberId', ''); }
     function cp(h, m) { return /databases/$(database)/documents/houses/$(h)/claims/$(m); }
     // ربط الحساب باسم ساكن: مرة واحدة بس، والاسم لازم يكون محجوز له في claims في نفس العملية
@@ -75,7 +78,9 @@ service cloud.firestore {
     match /houses/{h} {
       allow read: if isMember(h);
       allow create: if authed() && request.resource.data.ownerUid == request.auth.uid;
-      allow update: if isAdmin(h) && request.resource.data.ownerUid == resource.data.ownerUid;
+      // المزايا والصلاحيات للسوبر بس
+      allow update: if request.resource.data.ownerUid == resource.data.ownerUid
+        && (isSuper(h) || (isAdmin(h) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['features', 'perms'])));
       allow delete: if authed() && resource.data.ownerUid == request.auth.uid;
 
       // حسابات الدخول وأدوارها
@@ -85,9 +90,10 @@ service cloud.firestore {
           (request.resource.data.role == 'admin' && getAfter(hp(h)).data.ownerUid == request.auth.uid) ||
           (request.resource.data.role == 'member' && house(h).get('perms', {}).get('autoJoin', true) == true
              && request.resource.data.joinCode == house(h).joinCode));
-        allow update: if (isAdmin(h) && (uid != house(h).ownerUid || request.resource.data.role == 'admin'))
+        allow update: if (isSuper(h) && (uid != house(h).ownerUid || request.resource.data.role == resource.data.role))
+                      || (isAdmin(h) && uid != house(h).ownerUid && !high(resource.data.role) && !high(request.resource.data.role))
                       || (uid == request.auth.uid && request.resource.data.role == resource.data.role && linkOk(h));
-        allow delete: if uid != house(h).ownerUid && (isAdmin(h) || uid == request.auth.uid);
+        allow delete: if uid != house(h).ownerUid && (isSuper(h) || (isAdmin(h) && !high(resource.data.role)) || uid == request.auth.uid);
       }
 
       // حجز الأسماء: كل ساكن ليه حساب واحد بس مربوط بيه
@@ -231,10 +237,12 @@ service cloud.firestore {
         allow delete: if isAdmin(h) || (isWriter(h) && mine());
       }
 
-      // سجل التعديلات: إضافة بس — محدش يعدّل أو يمسح
+      // سجل التعديلات: إضافة بس — محدش يعدّل؛ المسح للسوبر أدمن بس (تنضيف القديم)
       match /audit/{id} {
         allow read: if isMember(h);
         allow create: if isMember(h) && request.resource.data.uid == request.auth.uid;
+        // التنضيف من لوحة السوبر أدمن بس
+        allow delete: if isSuper(h);
       }
 
       match /closings/{id} {
