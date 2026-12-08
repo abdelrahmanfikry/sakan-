@@ -1,6 +1,6 @@
 // App-shell cache: network first for pages/scripts, cache fallback offline.
-const CACHE = "sakan-v24";
-const SHELL = ["./", "index.html", "style.css", "app.js?v=22", "core.js?v=7", "firebase-config.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "badge-96.png"];
+const CACHE = "sakan-v25";
+const SHELL = ["./", "index.html", "style.css", "app.js?v=23", "core.js?v=7", "firebase-config.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "badge-96.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", e => {
@@ -24,5 +24,7 @@ self.addEventListener("push", e => {
   e.waitUntil(self.registration.showNotification(d.title || "سكن", {
     body: d.body || "", icon: "icon-192.png", badge: "badge-96.png", tag: "sakan-" + Date.now(), renotify: true,
     data: { go }, lang: "ar", dir: "rtl", vibrate: [120, 60, 120]
-  }));
+  }).then(() => self.registration.getNotifications())
+    // رقم على أيقونة التطبيق بعدد الإشعارات اللي لسه ما اتفتحتش (التطبيق بيظبطه أول ما يتفتح)
+    .then(n => self.navigator.setAppBadge && self.navigator.setAppBadge(n.length)).catch(() => {}));
 });

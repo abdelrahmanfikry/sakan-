@@ -21,8 +21,12 @@ function isDark(){ const t=document.documentElement.dataset.theme; return t ? t=
 function toggleTheme(){ const t=isDark()?"light":"dark"; store.set("sakan-theme",t); applyTheme(); render(); if(S.user) fbSet(doc(db,"memberships",S.user.uid),{prefs:{theme:t}},{merge:true}).catch(()=>{}); }
 
 /* ---------------- toast / copy / modal ---------------- */
-function toast(msg){ document.querySelectorAll(".toast").forEach(t=>t.remove()); const t=document.createElement("div"); t.className="toast"; t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(),2800); }
-function fail(e){ console.error(e); const c=e&&e.code||"";
+// رجّة خفيفة على الموبايل: نبضة قصيرة للنجاح، نبضتين للغلط — تتقفل من «حسابي»
+let toastErr=false;
+const hapticOn = () => store.get("sakan-haptic")!=="0";
+function buzz(p){ try{ if(hapticOn()&&navigator.vibrate) navigator.vibrate(p); }catch(_){} }
+function toast(msg){ buzz(toastErr?[25,45,25]:12); toastErr=false; document.querySelectorAll(".toast").forEach(t=>t.remove()); const t=document.createElement("div"); t.className="toast"; t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(),2800); }
+function fail(e){ console.error(e); toastErr=true; const c=e&&e.code||"";
   if(c.includes("permission")) toast("مش مسموحلك تعمل ده — الصلاحية مقفولة أو الشهر مقفول");
   else if(c.includes("unavailable")) toast("مفيش نت — التعديل هيتحفظ أول ما النت يرجع");
   else toast("حصلت مشكلة — جرّب تاني"); }
@@ -772,6 +776,7 @@ function account(head){
     ${F("notifications")?(pushOn?row("bell","إشعارات الموبايل",devOk?"الجهاز ده مسجّل ✅":"بيسجّل الجهاز…",`<span class="chip pos">شغّالة</span>`,'data-act="pushTest" title="جرّب"'):perm==="denied"?row("bell","إشعارات الموبايل","مقفولة من المتصفح — افتحها من إعدادات الموقع",`<span class="chip neg">مقفولة</span>`,"disabled"):perm==="unsupported"?row("bell","إشعارات الموبايل",canInstall()?"ثبّت التطبيق الأول":"المتصفح مش بيدعمها",`<span class="chip">غير متاحة</span>`,canInstall()?'data-act="installApp"':"disabled"):row("bell","فعّل الإشعارات","توصلك حتى والموقع مقفول","",'data-act="enableNotif"')):""}
     ${F("notifications")&&pushOn?`<details class="set-more"><summary>${icon("gear")} اختار الإشعارات اللي توصلك</summary><div class="np-list">${PUSH_TYPES.map(([k,l])=>`<label class="toggle"><span class="grow">${l}</span><span class="switch"><input type="checkbox" data-np="${k}" ${me().notifPrefs?.[k]!==false?"checked":""}><span></span></span></label>`).join("")}</div><button class="btn sm" data-act="pushTest" style="margin-top:8px">${icon("bell")} ابعت إشعار تجربة</button></details>`:""}
     ${row(isDark()?"moon":"sun","الوضع الغامق",isDark()?"شغّال":"مقفول",sw(isDark()),'data-act="theme"')}
+    ${"vibrate" in navigator?row("phone","اهتزاز خفيف","رجّة صغيرة لما تحفظ أو تأكّد حاجة",sw(hapticOn()),'data-act="haptic"'):""}
     ${canInstall()?row("download","ثبّت التطبيق","أيقونة على الشاشة الرئيسية زي أي أبلكيشن","",'data-act="installApp"'):""}
     ${Object.keys(S.memberships).length>1?`<label class="set-row"><span class="set-ic">${icon("home")}</span><span class="grow"><b>السكن الحالي</b><span class="tiny">بدّل بين السكنات</span></span><select id="accHouse" class="set-sel">${Object.entries(S.memberships).map(([id,n])=>`<option value="${id}" ${id===S.hid?"selected":""}>${esc(n)}</option>`).join("")}</select></label>`:""}
     ${isSuper()?row("shield","لوحة السوبر أدمن","استهلاك الداتا · النسخ · التنضيف","",'data-go="super"'):""}
@@ -1221,7 +1226,29 @@ function autoRecurring(){
     setDoc(H("expenses",id),{title:r.title,amount:r2(r.amount),category:r.category,paidBy:r.paidBy,date,month:m,split:{mode:r.mode,members:active().map(x=>x.id)},note:"بند شهري ثابت — اتضاف تلقائيًا",recurring:true,receiptId:null,createdBy:S.user.uid,createdAt:iso()})
       .then(()=>toast(`اتضاف «${r.title}» تلقائيًا`)).catch(e=>console.warn(e)); }
 }
-function afterData(){ if(!S.user||!S.hid||!S.house) return; if(!["house","users","roster","expenses","payments"].every(k=>S.loaded[k])) return; autoRecurring(); billReminders(); debtNudges(); rentReminders(); usageWatch(); monthlyStatement(); setTimeout(()=>pollPopup(),1200); if(!S.pushTried&&pushOk()&&Notification.permission==="granted"){ S.pushTried=true; pushSubscribe().then(()=>{ if(S.view==="notifs") render(); }); } sysNotify(); touchActive(); syncClaims();
+/* عدّاد على أيقونة التطبيق: التحويلات/السلف/الاشتراكات اللي مستنية تأكيدك */
+function appBadge(){ try{ if(!("setAppBadge" in navigator)) return; const n=pendingForMe().filter(p=>p.to===myMember()||isAdmin()).length+(F("loans")?pendingLoans().length:0)+pendingFund().length;
+  if(n===S.badgeN) return; S.badgeN=n; n?navigator.setAppBadge(n).catch(()=>{}):navigator.clearAppBadge().catch(()=>{}); }catch(_){} }
+/* احتفال 🎉: لما حد يتصفّى خالص بعد تحويل، أو الكل يحوّل الإيجار */
+function confetti(){
+  if(matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const cv=document.createElement("canvas"), g=cv.getContext("2d"), W=cv.width=innerWidth*devicePixelRatio, H=cv.height=innerHeight*devicePixelRatio;
+  cv.style.cssText="position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:9999"; document.body.appendChild(cv);
+  const cols=["#0b8f86","#1d4ed8","#f59e0b","#ef4444","#22c55e","#a855f7","#ec4899"], d=devicePixelRatio;
+  const P=Array.from({length:140},()=>({x:W/2+(Math.random()-.5)*W*.3,y:H*.35,vx:(Math.random()-.5)*16*d,vy:(-Math.random()*16-6)*d,w:(6+Math.random()*6)*d,h:(8+Math.random()*8)*d,r:Math.random()*6,vr:(Math.random()-.5)*.3,c:cols[Math.random()*cols.length|0]}));
+  const t0=performance.now(); (function f(t){ g.clearRect(0,0,W,H); const k=(t-t0)/2200;
+    for(const p of P){ p.vy+=.45*d; p.vx*=.99; p.x+=p.vx; p.y+=p.vy; p.r+=p.vr; g.save(); g.globalAlpha=Math.max(0,1-k*k); g.translate(p.x,p.y); g.rotate(p.r); g.fillStyle=p.c; g.fillRect(-p.w/2,-p.h/2,p.w,Math.cos(p.r*3)*p.h); g.restore(); }
+    if(k<1) requestAnimationFrame(f); else cv.remove(); })(t0);
+  buzz([15,60,15,60,30]); }
+function celebrate(){
+  const payKey=S.payments.map(p=>p.id+(C.confirmed(p)?1:0)).join(","), b=C.balances(data(),""), nets=Object.fromEntries(active().map(m=>[m.id,b[m.id]?.net||0]));
+  const rc=rentCfg(), rentDone=rc.on&&rc.collector&&+rc.amount>0?rentStatus().rows.every(x=>x.done):null;
+  const prev=S.cel; S.cel={payKey,nets,rentDone}; if(!prev||prev.payKey===payKey) return;
+  const done=Object.keys(nets).filter(id=>Math.abs(prev.nets[id]||0)>1&&Math.abs(nets[id])<0.5), mine=myMember();
+  if(done.length){ confetti(); toast(done.includes(mine)?"🎉 اتصفّيت خالص! ولا مليم عليك ولا ليك":`🎉 ${done.map(shortName).join(" و")} اتصفّى خالص`); return; }
+  if(prev.rentDone===false&&rentDone===true){ confetti(); toast("🎉 الكل حوّل الإيجار — شقة محترمة!"); }
+}
+function afterData(){ if(!S.user||!S.hid||!S.house) return; if(!["house","users","roster","expenses","payments"].every(k=>S.loaded[k])) return; autoRecurring(); billReminders(); debtNudges(); rentReminders(); usageWatch(); appBadge(); celebrate(); monthlyStatement(); setTimeout(()=>pollPopup(),1200); if(!S.pushTried&&pushOk()&&Notification.permission==="granted"){ S.pushTried=true; pushSubscribe().then(()=>{ if(S.view==="notifs") render(); }); } sysNotify(); touchActive(); syncClaims();
   if(pendingGo&&!document.querySelector("#modalRoot .overlay")){ const g=pendingGo; pendingGo=null;
     if(g==="pay"){ if(F("payments")&&canWrite()) payModal(); } else if(g==="exp"){ if(canAddExp()) expModal(); } else if(g==="img"){ shareMonthImg(); } else if(navItems().some(i=>i[0]===g)||g==="account") go(g); }
   if(pendingFast&&!document.querySelector("#modalRoot .overlay")){ const p=pendingFast; pendingFast=null; fastExp(p.text); } autoBackup(false); }
@@ -1907,6 +1934,7 @@ function handle(a,b={dataset:{}}){
     case "backup": return backup();
     case "backupNow": return autoBackup(true);
     case "supScan": return superScan();
+    case "haptic": { store.set("sakan-haptic",hapticOn()?"0":"1"); render(); return hapticOn()&&buzz(20); }
     case "rentCfg": return isAdmin()&&rentModal();
     case "rentPaid": { const c=rentCfg(), st=rentStatus(), r=st.rows.find(x=>x.id===myMember()); if(!r) return; return payModal(null,{from:r.id,to:c.collector,amount:r2(r.share-r.sent-r.pend)}); }
     case "saveDebt": { const v=+document.getElementById("debtLimit").value; if(!(v>0)) return toast("اكتب مبلغ صح"); return upHouse({"debtNudge.limit":v,"debtNudge.on":debtCfg().on},"اتحفظ"); }
