@@ -10,7 +10,8 @@ import { firebaseConfig } from "../firebase-config.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
-const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+// الكاش الدائم بيفشل في بعض المتصفحات (الخاص / جوه واتساب أو فيسبوك) — ساعتها نكمّل من غيره بدل ما الصفحة تقف
+let db; try { db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); } catch (e) { console.warn("no persistent cache", e); db = initializeFirestore(app, {}); }
 const root = document.getElementById("root");
 const APP_V = +(new URL(import.meta.url).searchParams.get("v") || 0);
 
@@ -98,11 +99,17 @@ onAuthStateChanged(auth, async u => {
   [...S.unsubs, ...S.bookUnsubs].forEach(f => f()); S.unsubs = []; S.bookUnsubs = [];
   Object.assign(S, { user: u, myBook: null, shared: [], bookId: null, book: null, items: [], loaded: false, sel: new Set(), imgCache: {} });
   if (!u) return renderLogin();
-  render();
-  const mine = bookRef(u.uid);
-  try { const s = await getDoc(mine); if (!s.exists()) await setDoc(mine, { owner: u.uid, ownerName: u.displayName || "", ownerEmail: (u.email || "").toLowerCase(), emails: [], cfg: { ...DEF_CFG, empName: u.displayName || "" }, createdAt: new Date().toISOString() }); }
-  catch (e) { console.error(e); toast("مش قادر أفتح الدفتر — جرّب تاني"); }
-  S.unsubs.push(onSnapshot(mine, s => { S.myBook = s.exists() ? { id: s.id, ...s.data() } : null; migrate(); pickBook(); }, e => console.error(e)));
+  S.bootErr = ""; render();
+  // دفتري: بنفتحه على طول. لو السيرفر قال إنه مش موجود (أول مرة) بنعمله
+  const mine = bookRef(u.uid); let creating = false;
+  S.unsubs.push(onSnapshot(mine, { includeMetadataChanges: true }, s => {
+    if (!s.exists()) { if (!s.metadata.fromCache && !creating) { creating = true;
+        setDoc(mine, { owner: u.uid, ownerName: u.displayName || "", ownerEmail: (u.email || "").toLowerCase(), emails: [], cfg: { ...DEF_CFG, empName: u.displayName || "" }, createdAt: new Date().toISOString() })
+          .catch(e => { console.error(e); S.bootErr = e?.code || e?.message || "create"; render(); }); }
+      return; }
+    S.myBook = { id: s.id, ...s.data() }; S.bootErr = ""; migrate(); pickBook(); }, e => { console.error(e); S.bootErr = e?.code || e?.message || "read"; render(); }));
+  // لو بعد 12 ثانية لسه مفيش دفتر: نوضّح السبب بدل التحميل اللي مابيخلصش
+  clearTimeout(S.bootT); S.bootT = setTimeout(() => { if (S.user && !S.book) { S.bootErr = S.bootErr || (navigator.onLine ? "timeout" : "offline"); render(); } }, 12000);
   if (u.email) S.unsubs.push(onSnapshot(query(collection(db, "wbooks"), where("emails", "array-contains", u.email.toLowerCase())),
     s => { S.shared = s.docs.map(d => ({ id: d.id, ...d.data() })); pickBook(); }, e => console.error(e)));
 });
@@ -144,7 +151,7 @@ function render(){
   if (!S.user) return;
   const ae = document.activeElement; if (ae && root.contains(ae) && /INPUT|TEXTAREA|SELECT/.test(ae.tagName) && ae.closest("[data-keep]")) return;
   const bs = books(), y = scrollY;
-  const view = !S.book ? skel("بيحمّل الدفتر…") : !S.loaded ? skel("بيحمّل النفقات…")
+  const view = !S.book && S.bootErr ? bootError() : !S.book ? skel("بيحمّل الدفتر…") : !S.loaded ? skel("بيحمّل النفقات…")
     : ({ home: vHome, submit: vSubmit, history: vHistory, reports: vReports, settings: vSettings }[S.view] || vHome)();
   root.innerHTML = `<div class="shell">
    <header class="top"><div class="logo">${LOGO}</div><div class="ttl"><h1>نفقات الشغل</h1>${bs.length > 1 ? `<select id="bookPick" class="book-pick" aria-label="الدفتر">${bs.map(b => `<option value="${b.id}" ${b.id === S.bookId ? "selected" : ""}>${b.id === S.user.uid ? "دفتري" : "دفتر " + esc(b.ownerName || b.ownerEmail || "")}</option>`).join("")}</select>` : `<span class="tiny">${esc(cfg().empName || S.user.displayName || "")}</span>`}</div>
@@ -164,6 +171,9 @@ function render(){
 }
 function wireAll(el){ el.querySelectorAll("[data-act]").forEach(b => b.onclick = e => act(b.dataset.act, b, e));
   el.querySelectorAll(".pick").forEach(c => c.onchange = () => { c.checked ? S.sel.add(c.dataset.id) : S.sel.delete(c.dataset.id); render(); }); }
+function bootError(){ const e = S.bootErr, why = e === "offline" ? "الموبايل مش متوصل بالنت." : String(e).includes("permission") ? "الحساب ده مالوش صلاحية — اتأكد إنك داخل بنفس الإيميل." : e === "timeout" ? "النت بطيء أو المتصفح ده بيمنع الحفظ (لو فاتح من جوه واتساب، افتح اللينك في Chrome أو Safari)." : "حصلت مشكلة في فتح الدفتر.";
+  return `<section class="card"><div class="empty big-empty"><div class="e-ic">⚠️</div><b>الدفتر ما فتحش</b><p>${why}</p><p class="tiny" dir="ltr">${esc(e)} · ${esc(S.user?.email || "")}</p>
+    <div class="actions" style="justify-content:center;margin-top:12px"><button class="btn primary" data-act="reload">جرّب تاني</button><button class="btn ghost" data-act="logout">خروج</button></div></div></section>`; }
 const skel = t => `<div class="card skel"><div class="sk w60"></div><div class="sk w40"></div><p class="tiny">${t}</p></div>`;
 
 /* ================= الشاشات ================= */
@@ -289,6 +299,7 @@ async function act(a, b){
   if (a === "rmEmail") { if (!confirm(`تشيل ${b.dataset.email} من الدفتر؟`)) return; return updateDoc(bookRef(), { emails: arrayRemove(b.dataset.email) }).then(() => toast("اتشال")).catch(err); }
   if (a === "installApp") return installApp();
   if (a === "installHide") { store.set("n-install-hide", "1"); return render(); }
+  if (a === "reload") return location.reload();
   if (a === "logout") return signOut(auth);
 }
 document.addEventListener("change", e => {
