@@ -1,6 +1,6 @@
 // App-shell cache: network first for pages/scripts, cache fallback offline.
-const CACHE = "sakan-v29";
-const SHELL = ["./", "index.html", "style.css", "app.js?v=26", "core.js?v=7", "dog.js?v=2", "firebase-config.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "badge-96.png"];
+const CACHE = "sakan-v30";
+const SHELL = ["./", "index.html", "style.css", "app.js?v=27", "core.js?v=7", "dog.js?v=3", "firebase-config.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "badge-96.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", e => {

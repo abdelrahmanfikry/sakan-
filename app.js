@@ -3,7 +3,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRe
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, getDocs, getCountFromServer, where, addDoc as fbAdd, setDoc as fbSet, updateDoc as fbUpd, deleteDoc as fbDel, getDoc, writeBatch, deleteField, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 import * as C from "./core.js?v=7";
-import * as Dog from "./dog.js?v=2";
+import * as Dog from "./dog.js?v=3";
 const { esc, r2, today, monthOf, monthName, iso, fmtDT, safeUrl, waPhone, icon, FUND } = C;
 
 const root = document.getElementById("root");
@@ -449,9 +449,10 @@ function dogStats(){
   const bal=C.balances(data(),""); const openDebt=active().reduce((a,m)=>a+Math.max(0,-(bal[m.id]?.net||0)),0);
   const last=S.expenses.map(e=>e.createdAt||e.date||"").sort().pop(); const idleDays=last?Math.floor((Date.now()-new Date(last))/864e5):0;
   const am=S.expenses.slice(-40).map(e=>+e.amount||0).filter(Boolean), avg=am.length?am.reduce((a,b)=>a+b,0)/am.length:0;
-  const dm=active().map(m=>({id:m.id,net:bal[m.id]?.net||0})).sort((a,b)=>a.net-b.net)[0];
-  const debtor=dm&&dm.net<-1?{name:mName(dm.id).split(" ")[0],amount:-dm.net,isMe:dm.id===myMember()}:null;
-  return {debtor,openDebt,idleDays,sadAt:Math.max(1000,(+debtCfg().limit||500)*2),bigAt:Math.max(500,Math.round(avg*3)),smallAt:20,fmt:money};
+  const debtors=active().map(m=>({id:m.id,net:bal[m.id]?.net||0})).filter(x=>x.net<-1).sort((a,b)=>a.net-b.net).map(x=>({name:mName(x.id).split(" ")[0],amount:-x.net,isMe:x.id===myMember()}));
+  const cp=S.payments.filter(p=>C.confirmed(p)); const lp=cp.map(p=>p.confirmedAt||p.date||"").sort().pop();
+  const lastPayDays=lp?Math.floor((Date.now()-new Date(lp))/864e5):null;
+  return {debtors,bones:cp.length,lastPayDays,receiptAt:200,openDebt,idleDays,sadAt:Math.max(1000,(+debtCfg().limit||500)*2),bigAt:Math.max(500,Math.round(avg*3)),smallAt:20,fmt:money};
 }
 function render(){
   if(!S.user) return;
@@ -790,11 +791,7 @@ function account(head){
     ${bioAllowed()&&bioSupported()?row("lock","قفل بالبصمة",bioOn()?"شغّال على الجهاز ده — بيقفل لما تسيبه دقيقة":"افتح التطبيق ببصمتك أو وشّك",sw(bioOn()),'data-act="bioToggle"'):""}
     ${"vibrate" in navigator?row("phone","اهتزاز خفيف","رجّة صغيرة لما تحفظ أو تأكّد حاجة",sw(hapticOn()),'data-act="haptic"'):""}
     ${row("sparkle",`كلب السكن «${esc(Dog.cfg.name)}» 🐶`,Dog.cfg.on?"قاعد في ركن الشاشة وبيعلّق على الفلوس":"مقفول",sw(Dog.cfg.on),'data-act="dogOn"')}
-    ${Dog.cfg.on?`<details class="set-more"><summary>${icon("gear")} إعدادات الكلب</summary><div class="np-list">
-      <label class="toggle"><span class="grow">صوت (نباح خفيف)</span><span class="switch"><input type="checkbox" data-act="dogSound" ${Dog.cfg.sound?"checked":""}><span></span></span></label>
-      <div class="toggle"><span class="grow">مستوى الرغي</span><div class="actions">${Dog.TALK.map((t,i)=>`<button class="btn sm ${Dog.cfg.talk===i?"primary":""}" data-act="dogTalk" data-id="${i}">${t}</button>`).join("")}</div></div>
-      <div class="toggle"><span class="grow">الاسم</span><div class="actions"><input id="dogName" value="${esc(Dog.cfg.name)}" maxlength="20" style="width:120px"><button class="btn sm" data-act="dogName">حفظ</button></div></div>
-      </div><button class="btn sm" data-act="dogTest" style="margin-top:8px">🐾 جرّبه</button></details>`:""}
+    ${Dog.cfg.on?`<details class="set-more" id="dogSet" ${S.dogOpen?"open":""}><summary>${icon("gear")} إعدادات الكلب وشكله</summary>${Dog.settingsHtml()}</details>`:""}
     ${canInstall()?row("download","ثبّت التطبيق","أيقونة على الشاشة الرئيسية زي أي أبلكيشن","",'data-act="installApp"'):""}
     ${Object.keys(S.memberships).length>1?`<label class="set-row"><span class="set-ic">${icon("home")}</span><span class="grow"><b>السكن الحالي</b><span class="tiny">بدّل بين السكنات</span></span><select id="accHouse" class="set-sel">${Object.entries(S.memberships).map(([id,n])=>`<option value="${id}" ${id===S.hid?"selected":""}>${esc(n)}</option>`).join("")}</select></label>`:""}
     ${isSuper()?row("shield","لوحة السوبر أدمن","استهلاك الداتا · النسخ · التنضيف","",'data-go="super"'):""}
@@ -1225,6 +1222,7 @@ function weeklyText(d){
   if(d.pays.length) L.push(`🔁 ${d.pays.length} تحويل اتعمل الأسبوع ده`);
   if(d.debtor&&d.debtor.net<-1) L.push(pick([`⏰ أكبر حساب مفتوح على ${mName(d.debtor.id)} بـ ${fmt(-d.debtor.net)} — إنستاباي مستنيك 😅`,`📌 ${mName(d.debtor.id)} عليه ${fmt(-d.debtor.net)}… الحساب يجمع`,`⏳ ${mName(d.debtor.id)} عليه ${fmt(-d.debtor.net)} — مش بنستعجلك، إحنا بس بنفكّرك كل أسبوع 🙂`],sd+d.debtor.id));
   else L.push("✅ الحسابات كلها متصفّية تقريبًا — عاش");
+  const op=Dog.opinion(d.ptot>0?Math.round((d.tot-d.ptot)/d.ptot*100):null,sd); if(op){ L.push(""); L.push(op); }
   L.push(""); L.push(`التفاصيل: ${location.origin+location.pathname}`);
   return L.join("\n");
 }
@@ -2055,8 +2053,9 @@ function handle(a,b={dataset:{}}){
     case "dogOn": { Dog.cfg.on=!Dog.cfg.on; render(); if(Dog.cfg.on) setTimeout(()=>Dog.test(),300); return; }
     case "dogSound": { Dog.cfg.sound=!Dog.cfg.sound; render(); return Dog.cfg.sound&&Dog.test(); }
     case "dogTalk": { Dog.cfg.talk=+id; render(); return; }
-    case "dogName": { Dog.cfg.name=document.getElementById("dogName")?.value; render(); toast("اتغيّر الاسم"); return Dog.test(); }
+    case "dogName": { S.dogOpen=true; Dog.cfg.name=document.getElementById("dogName")?.value; render(); toast("اتغيّر الاسم"); return Dog.test(); }
     case "dogTest": return Dog.test();
+    case "dogSet": { S.dogOpen=true; Dog.setOpt(id); render(); return Dog.refresh(); }
     case "haptic": { store.set("sakan-haptic",hapticOn()?"0":"1"); render(); return hapticOn()&&buzz(20); }
     case "rentCfg": return isAdmin()&&rentModal();
     case "rentPaid": { const c=rentCfg(), st=rentStatus(), r=st.rows.find(x=>x.id===myMember()); if(!r) return; return payModal(null,{from:r.id,to:c.collector,amount:r2(r.share-r.sent-r.pend)}); }
