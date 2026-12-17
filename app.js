@@ -3,6 +3,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRe
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, getDocs, getCountFromServer, where, addDoc as fbAdd, setDoc as fbSet, updateDoc as fbUpd, deleteDoc as fbDel, getDoc, writeBatch, deleteField, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 import * as C from "./core.js?v=7";
+import * as Dog from "./dog.js?v=2";
 const { esc, r2, today, monthOf, monthName, iso, fmtDT, safeUrl, waPhone, icon, FUND } = C;
 
 const root = document.getElementById("root");
@@ -443,6 +444,15 @@ function auditListen(){ if(S.auditSub||!S.hid) return; const hid=S.hid;
 function go(v){ if(v==="audit") auditListen(); if(v==="notifs"&&F("notifications")&&S.user){ S.seenBefore=me().seenAt||""; updateDoc(H("users",S.user.uid),{seenAt:iso()}).catch(()=>{}); } S.view=v; closeModal(); render(); window.scrollTo({top:0}); }
 
 /* ---------------- render ---------------- */
+/* ---------------- كلب السكن (dog.js) ---------------- */
+function dogStats(){
+  const bal=C.balances(data(),""); const openDebt=active().reduce((a,m)=>a+Math.max(0,-(bal[m.id]?.net||0)),0);
+  const last=S.expenses.map(e=>e.createdAt||e.date||"").sort().pop(); const idleDays=last?Math.floor((Date.now()-new Date(last))/864e5):0;
+  const am=S.expenses.slice(-40).map(e=>+e.amount||0).filter(Boolean), avg=am.length?am.reduce((a,b)=>a+b,0)/am.length:0;
+  const dm=active().map(m=>({id:m.id,net:bal[m.id]?.net||0})).sort((a,b)=>a.net-b.net)[0];
+  const debtor=dm&&dm.net<-1?{name:mName(dm.id).split(" ")[0],amount:-dm.net,isMe:dm.id===myMember()}:null;
+  return {debtor,openDebt,idleDays,sadAt:Math.max(1000,(+debtCfg().limit||500)*2),bigAt:Math.max(500,Math.round(avg*3)),smallAt:20,fmt:money};
+}
 function render(){
   if(!S.user) return;
   if(!S.hid) return;
@@ -477,6 +487,7 @@ function render(){
   </div>`;
   const hs=root.querySelector("#houseSel"); hs&&(hs.onchange=()=>openHouse(hs.value)); const ah=root.querySelector("#accHouse"); ah&&(ah.onchange=()=>openHouse(ah.value));
   if(ready) bindView();
+  if(ready){ if(!S.dogInit){ S.dogInit=true; Dog.init(dogStats); } else Dog.refresh(); }
 }
 function viewHtml(){
   const V={account,super:superView,booking:bookingView,prices:pricesView,jar:jarView,weekly:weeklyView,home,notifs,expenses,payments,loans,fund,shopping,chores,guests,board,polls,meters,deposits,contacts,members,stats,closing,activity,audit:auditView,settings};
@@ -778,6 +789,12 @@ function account(head){
     ${row(isDark()?"moon":"sun","الوضع الغامق",isDark()?"شغّال":"مقفول",sw(isDark()),'data-act="theme"')}
     ${bioAllowed()&&bioSupported()?row("lock","قفل بالبصمة",bioOn()?"شغّال على الجهاز ده — بيقفل لما تسيبه دقيقة":"افتح التطبيق ببصمتك أو وشّك",sw(bioOn()),'data-act="bioToggle"'):""}
     ${"vibrate" in navigator?row("phone","اهتزاز خفيف","رجّة صغيرة لما تحفظ أو تأكّد حاجة",sw(hapticOn()),'data-act="haptic"'):""}
+    ${row("sparkle",`كلب السكن «${esc(Dog.cfg.name)}» 🐶`,Dog.cfg.on?"قاعد في ركن الشاشة وبيعلّق على الفلوس":"مقفول",sw(Dog.cfg.on),'data-act="dogOn"')}
+    ${Dog.cfg.on?`<details class="set-more"><summary>${icon("gear")} إعدادات الكلب</summary><div class="np-list">
+      <label class="toggle"><span class="grow">صوت (نباح خفيف)</span><span class="switch"><input type="checkbox" data-act="dogSound" ${Dog.cfg.sound?"checked":""}><span></span></span></label>
+      <div class="toggle"><span class="grow">مستوى الرغي</span><div class="actions">${Dog.TALK.map((t,i)=>`<button class="btn sm ${Dog.cfg.talk===i?"primary":""}" data-act="dogTalk" data-id="${i}">${t}</button>`).join("")}</div></div>
+      <div class="toggle"><span class="grow">الاسم</span><div class="actions"><input id="dogName" value="${esc(Dog.cfg.name)}" maxlength="20" style="width:120px"><button class="btn sm" data-act="dogName">حفظ</button></div></div>
+      </div><button class="btn sm" data-act="dogTest" style="margin-top:8px">🐾 جرّبه</button></details>`:""}
     ${canInstall()?row("download","ثبّت التطبيق","أيقونة على الشاشة الرئيسية زي أي أبلكيشن","",'data-act="installApp"'):""}
     ${Object.keys(S.memberships).length>1?`<label class="set-row"><span class="set-ic">${icon("home")}</span><span class="grow"><b>السكن الحالي</b><span class="tiny">بدّل بين السكنات</span></span><select id="accHouse" class="set-sel">${Object.entries(S.memberships).map(([id,n])=>`<option value="${id}" ${id===S.hid?"selected":""}>${esc(n)}</option>`).join("")}</select></label>`:""}
     ${isSuper()?row("shield","لوحة السوبر أدمن","استهلاك الداتا · النسخ · التنضيف","",'data-go="super"'):""}
@@ -1229,6 +1246,7 @@ async function weeklyImage(txt){
 }
 function weeklyView(head){
   const off=S.weekOff||0, d=weekData(off), txt=weeklyText(d);
+  if(S.dogWeek!==off){ S.dogWeek=off; const pc=d.ptot>0?Math.round((d.tot-d.ptot)/d.ptot*100):null; setTimeout(()=>Dog.onWeek(pc),700); }
   return head("تقرير الأسبوع",`${d.w.from} ← ${d.w.to}`,`<button class="btn sm" data-act="weekPrev">‹ الأسبوع اللي قبله</button>${off>0?`<button class="btn sm" data-act="weekNext">اللي بعده ›</button>`:""}`)+
   `<section class="card"><div style="white-space:pre-wrap;line-height:1.9;font-size:15px">${esc(txt)}</div>
    <div class="actions" style="margin-top:14px"><a class="btn primary" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener noreferrer">${icon("wa")} ابعته للجروب</a><button class="btn" data-act="weekImg">${icon("sparkle")} ابعته كصورة</button><button class="btn" data-copy="${esc(txt)}" data-msg="اتنسخ التقرير">${icon("copy")} نسخ</button></div></section>
@@ -1616,7 +1634,7 @@ function expModal(e,preset){
         if(isNew){ const ref=await addDoc(HC("expenses"),{...d,recurring:!!e.recurring,createdBy:S.user.uid,createdAt:iso()});
           if(preset?._shopId) await updateDoc(H("shopping",preset._shopId),{bought:true,boughtBy:d.paidBy,boughtByUid:S.user.uid,boughtAt:iso(),expenseId:ref.id});
           if(preset?._meterId) await updateDoc(H("meters",preset._meterId),{expenseId:ref.id});
-          toast("اتسجّل المصروف"); }
+          toast("اتسجّل المصروف"); setTimeout(()=>Dog.onExpense(d,dogStats()),400); }
         else { await updateDoc(H("expenses",e.id),{...d,updatedAt:iso(),updatedBy:S.user.uid}); toast("اتحفظ"); }
         closeModal(); S.voiceSplit=null;
       }catch(err){ btn.disabled=false; fail(err); } };
@@ -1943,7 +1961,7 @@ function handle(a,b={dataset:{}}){
     case "quickpay": return payModal(null,{from:b.dataset.from,to:b.dataset.to,amount:+b.dataset.amt});
     case "editPay": return P&&payModal(P);
     case "delPay": return P&&confirmBox("حذف الدفعة؟","احذف",()=>run(()=>deleteDoc(H("payments",id)),"اتحذفت"));
-    case "confirmPay": return run(()=>updateDoc(H("payments",id),{status:"confirmed",confirmedAt:iso(),confirmedBy:S.user.uid}),"اتأكدت");
+    case "confirmPay": return run(async()=>{ await updateDoc(H("payments",id),{status:"confirmed",confirmedAt:iso(),confirmedBy:S.user.uid}); Dog.onPaid(); },"اتأكدت");
     case "rejectPay": return confirmBox("الدفعة ما وصلتكش؟","شيلها",()=>run(()=>deleteDoc(H("payments",id)),"اتشالت"),"هتتشال من السجل والرصيد مش هيتغيّر.");
     case "statement": return statementModal(id);
     case "monthImg": return shareMonthImg();
@@ -2034,6 +2052,11 @@ function handle(a,b={dataset:{}}){
     case "backupNow": return autoBackup(true);
     case "supScan": return superScan();
     case "bioToggle": return bioOn()?bioDisable():bioEnable();
+    case "dogOn": { Dog.cfg.on=!Dog.cfg.on; render(); if(Dog.cfg.on) setTimeout(()=>Dog.test(),300); return; }
+    case "dogSound": { Dog.cfg.sound=!Dog.cfg.sound; render(); return Dog.cfg.sound&&Dog.test(); }
+    case "dogTalk": { Dog.cfg.talk=+id; render(); return; }
+    case "dogName": { Dog.cfg.name=document.getElementById("dogName")?.value; render(); toast("اتغيّر الاسم"); return Dog.test(); }
+    case "dogTest": return Dog.test();
     case "haptic": { store.set("sakan-haptic",hapticOn()?"0":"1"); render(); return hapticOn()&&buzz(20); }
     case "rentCfg": return isAdmin()&&rentModal();
     case "rentPaid": { const c=rentCfg(), st=rentStatus(), r=st.rows.find(x=>x.id===myMember()); if(!r) return; return payModal(null,{from:r.id,to:c.collector,amount:r2(r.share-r.sent-r.pend)}); }
