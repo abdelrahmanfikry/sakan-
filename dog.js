@@ -5,7 +5,8 @@
 
 /* ---------- الإعدادات ---------- */
 const DEF = { on: "1", sound: "0", talk: "1", name: "قرش", mood: "nice", color: "brown", acc: "none",
-  feed: "1", level: "1", clock: "1", receipt: "1", game: "1", group: "1", sign: "1" };
+  feed: "1", level: "1", clock: "1", receipt: "1", game: "1", group: "1", sign: "1",
+  tail: "long", ears: "floppy", scar: "none", teeth: "none", collar: "plain", build: "normal", run: "normal" };
 const BOOL = ["on", "sound", "feed", "level", "clock", "receipt", "game", "group", "sign"];
 const key = k => k === "on" ? "sakan-dog" : "sakan-dog-" + k;
 const rd = k => { try { const v = localStorage.getItem(key(k)); return v == null ? DEF[k] : v; } catch (_) { return DEF[k]; } };
@@ -17,6 +18,17 @@ export const cfg = new Proxy({}, {
 export const TALK = ["هادي", "عادي", "رغّاي"];
 export const COLORS = [["brown", "بني", "#c98b4f"], ["golden", "دهبي", "#f2b84b"], ["white", "أبيض", "#f1efec"], ["gray", "رمادي", "#9ca3af"], ["black", "أسود", "#3f3f46"], ["spot", "مبقّع", "#f1efec"]];
 export const ACCS = [["none", "بدون"], ["fez", "طربوش"], ["glasses", "نضارة"], ["scarf", "كوفية"], ["crown", "تاج"], ["bow", "بابيون"], ["cap", "كاب"]];
+/* تفاصيل الشكل — [مفتاح, عنوان, [[قيمة, اسم]...]] */
+export const PARTS = [
+  ["tail", "الديل", [["long", "طويل"], ["curl", "ملفوف"], ["stub", "مقطوع"]]],
+  ["ears", "الودان", [["floppy", "مدلّية"], ["up", "واقفة"], ["crop", "مقصوصة"]]],
+  ["scar", "الجروح", [["none", "بدون"], ["eye", "غرزة على العين"], ["cheek", "غرزة على الخد"], ["patch", "رقعة عين"]]],
+  ["teeth", "السنان", [["none", "مقفول"], ["fangs", "أنياب"], ["snarl", "مكشّر"]]],
+  ["collar", "الطوق", [["plain", "عادي"], ["spikes", "شوك"], ["chain", "سلسلة دهب"]]],
+  ["build", "الجسم", [["normal", "عادي"], ["strong", "عضلات"]]],
+  ["run", "وهو بيجري", [["normal", "عادي"], ["tired", "بيتعب 😮‍💨"], ["beast", "ما بيتعبش 🔥"]]],
+];
+export const FIERCE = { mood: "evil", color: "black", tail: "stub", ears: "crop", scar: "eye", teeth: "snarl", collar: "spikes", build: "strong", run: "beast", acc: "none" };
 export const FEATS = [["feed", "الأكل والجوع", "كل تحويل يتأكد = عضمة · يجوع لو عدّى أسبوع من غير تحويلات"], ["level", "اللِّفل والترقية", "بيكبر ويترقّى مع التحويلات"],
   ["clock", "حسب الوقت", "صباح الفل الصبح · بينام بعد ١ بالليل"], ["receipt", "فين الإيصال؟", "بيبص بشك على مصروف كبير من غير صورة إيصال"],
   ["game", "لعبة العضمة", "عضمة جنبه — دوس عليها وهو يجري يجيبها"], ["group", "المطاردة الجماعية", "لو أكتر من واحد عليهم فلوس يجري وراهم كلهم"],
@@ -46,6 +58,8 @@ const LINES = {
   chase: ["استنى يا {w}! عليك {a} 🐕💨", "{w} هات الـ{a} وأنا أسيبك 😤", "مش هتهرب يا {w}… {a} مش هتتنسي!"],
   chaseMe: ["إنت يا عم! عليك {a} 🐕💨 حوّل وأنا أهدى", "بجري وراك إنت… {a} يا معلم 😤"],
   chaseAll: ["استنوا يا {w}! محدش هيهرب 🐕💨", "{w}… الحساب يجمع وأنا وراكم 😤"],
+  tired: ["هه… هه… استنى يا {w}… نَفَسي 😮‍💨", "{w} إنت سريع كده ليه… هه هه… المرة الجاية 😮‍💨"],
+  beast: ["مفيش مهرب يا {w}… أنا ما بتعبش 🔥", "{w}! أنا أسرع من الإنستاباي نفسه 🔥🐕"],
   weekUp: ["الصرف زاد {p}٪ الأسبوع ده… 😵", "{p}٪ زيادة؟! هعمل نفسي مشفتش"],
   weekDown: ["وفّرنا {p}٪! أنا فخور بيكم 🥹", "−{p}٪… تستاهلوا عضمة كل واحد 🦴"],
   weekSame: ["أسبوع عادي… مش وحش 🙂"],
@@ -90,9 +104,14 @@ const SVG = `<svg viewBox="0 0 120 120" aria-hidden="true">
  <g class="body"><ellipse cx="60" cy="88" rx="30" ry="22" class="fur"/><ellipse cx="60" cy="93" rx="17" ry="13" class="belly"/>
   <g class="spots"><circle cx="40" cy="84" r="5"/><circle cx="80" cy="92" r="4"/><circle cx="70" cy="78" r="3"/></g>
   <ellipse cx="42" cy="106" rx="9" ry="6" class="fur2"/><ellipse cx="78" cy="106" rx="9" ry="6" class="fur2"/>
-  <path class="tail" d="M89 84 q16 -6 14 -22" fill="none" stroke-width="7" stroke-linecap="round"/></g>
+  <path class="tail t-long" d="M89 84 q16 -6 14 -22" fill="none" stroke-width="7" stroke-linecap="round"/>
+  <path class="tail t-curl" d="M89 84 q14 -2 13 -14 q-1 -9 -9 -6 q-5 3 0 7" fill="none" stroke-width="6" stroke-linecap="round"/>
+  <path class="tail t-stub" d="M89 87 q4 -1 5 -4" fill="none" stroke-width="7" stroke-linecap="round"/>
+  <g class="muscle"><path d="M46 76 q14 8 28 0 M60 78 v10" fill="none" stroke-width="1.6" stroke-linecap="round"/></g></g>
  <g class="head"><g class="horns"><path d="M38 26 q-8 -12 -2 -20 q2 10 10 14z"/><path d="M82 26 q8 -12 2 -20 q-2 10 -10 14z"/></g>
-  <path class="ear l" d="M30 34 q-14 4 -12 28 q2 12 12 6 q6 -14 6 -30z"/><path class="ear r" d="M90 34 q14 4 12 28 q-2 12 -12 6 q-6 -14 -6 -30z"/>
+  <path class="ear l e-floppy" d="M30 34 q-14 4 -12 28 q2 12 12 6 q6 -14 6 -30z"/><path class="ear r e-floppy" d="M90 34 q14 4 12 28 q-2 12 -12 6 q-6 -14 -6 -30z"/>
+  <g class="e-up"><path class="ear" d="M33 32 Q24 12 30 0 Q46 8 53 22z"/><path class="ein" d="M36 27 Q30 14 33 7 Q42 13 47 22z"/><path class="ear" d="M87 32 Q96 12 90 0 Q74 8 67 22z"/><path class="ein" d="M84 27 Q90 14 87 7 Q78 13 73 22z"/></g>
+  <g class="e-crop"><path class="ear" d="M35 30 Q31 18 34 10 Q44 14 50 22z"/><path class="ear" d="M85 30 Q89 18 86 10 Q76 14 70 22z"/></g>
   <ellipse cx="60" cy="46" rx="30" ry="27" class="fur"/><ellipse cx="60" cy="58" rx="17" ry="12" class="belly"/>
   <g class="spots"><circle cx="76" cy="32" r="5"/><circle cx="44" cy="30" r="3"/></g>
   <g class="eyes n"><circle cx="48" cy="44" r="4.2"/><circle cx="72" cy="44" r="4.2"/><circle cx="49.5" cy="42.5" r="1.3" class="gl"/><circle cx="73.5" cy="42.5" r="1.3" class="gl"/></g>
@@ -108,12 +127,18 @@ const SVG = `<svg viewBox="0 0 120 120" aria-hidden="true">
   <path class="m d" d="M54 64 q6 -5 12 0" fill="none" stroke-width="2.4" stroke-linecap="round"/>
   <path class="m q" d="M54 62 h12" fill="none" stroke-width="2.4" stroke-linecap="round"/>
   <path class="tongue" d="M57 64 q3 8 6 0z"/><path class="fang" d="M63 61 l2 5 l2 -5z"/>
+  <g class="fangs"><path d="M53 61 l2 6 l2 -6z M63 61 l2 6 l2 -6z"/></g>
+  <g class="snarl"><path d="M49 59 q11 -4 22 0 l-1 6 q-10 5 -20 0z" class="snarl-m"/><path d="M51 59.5 l2 3.5 l2 -3.5 l2 3.5 l2 -3.5 l2 3.5 l2 -3.5 l2 3.5 l2 -3.5 l2 3.5 l2 -3.5z M52 65 l2 -3 l2 3 l2 -3 l2 3 l2 -3 l2 3 l2 -3 l2 3 l2 -3 l2 3z" class="teeth"/><path d="M53 50 q2 -2 4 0 M63 50 q2 -2 4 0" fill="none" stroke-width="1.4" class="wrinkle"/></g>
+  <g class="scar s-eye"><path d="M40 32 L57 54"/><path d="M43 34 l-3 3 M46.5 39 l-3 3 M50 44 l-3 3 M53.5 49 l-3 3"/></g>
+  <g class="scar s-cheek"><path d="M70 52 L86 60"/><path d="M73 51 l-1.5 4 M77 53 l-1.5 4 M81 55 l-1.5 4"/></g>
+  <g class="scar s-patch"><ellipse cx="72" cy="44" rx="8.5" ry="7.5" fill="#111"/><path d="M64 41 L36 28 M80 41 L88 34" stroke="#111" stroke-width="2"/></g>
   <circle cx="40" cy="55" r="4" class="blush"/><circle cx="80" cy="55" r="4" class="blush"/>
   <g class="acc fez"><path d="M46 23 l3 -14 h22 l3 14z" fill="#b91c1c"/><path d="M60 9 q8 2 8 12" fill="none" stroke="#111" stroke-width="1.6"/><circle cx="68" cy="22" r="2" fill="#111"/></g>
   <g class="acc cap"><path d="M34 30 q26 -26 52 0z" fill="#2563eb"/><path d="M30 30 h34 q-4 5 -34 3z" fill="#1d4ed8"/><circle cx="60" cy="10" r="2.5" fill="#1d4ed8"/></g>
   <g class="acc crown"><path d="M42 22 l3 -14 l8 8 l7 -12 l7 12 l8 -8 l3 14z" fill="#fbbf24" stroke="#b45309" stroke-width="1.5"/><circle cx="60" cy="16" r="2" fill="#dc2626"/></g>
   <g class="acc glasses"><circle cx="48" cy="44" r="8" fill="rgba(255,255,255,.25)" stroke="#111" stroke-width="2.4"/><circle cx="72" cy="44" r="8" fill="rgba(255,255,255,.25)" stroke="#111" stroke-width="2.4"/><path d="M56 44 h8 M40 42 l-8 -3 M80 42 l8 -3" stroke="#111" stroke-width="2.4"/></g></g>
  <path d="M38 70 q22 10 44 0" class="collar" fill="none" stroke-width="5" stroke-linecap="round"/>
+ <g class="chain"><circle cx="42" cy="72" r="2.6"/><circle cx="48" cy="74.6" r="2.6"/><circle cx="54" cy="76" r="2.6"/><circle cx="66" cy="76" r="2.6"/><circle cx="72" cy="74.6" r="2.6"/><circle cx="78" cy="72" r="2.6"/></g>
  <g class="spikes"><path d="M42 72 l2 -6 l3 6z M52 75 l2 -6 l3 6z M63 75 l2 -6 l3 6z M73 72 l2 -6 l3 6z"/></g>
  <circle cx="60" cy="77" r="6" class="coin"/><text x="60" y="80" class="coin-t">ج</text>
  <g class="acc scarf"><path d="M36 68 q24 14 48 0 l2 7 q-26 14 -52 0z" fill="#dc2626"/><path d="M70 76 l6 16 l7 -3 l-6 -15z" fill="#b91c1c"/><path d="M40 72 l-1 5 M50 76 v5 M60 78 v5" stroke="#fff" stroke-width="1.5"/></g>
@@ -125,7 +150,9 @@ const SVG = `<svg viewBox="0 0 120 120" aria-hidden="true">
 /* رسمة جانبية للجري */
 const RUN_DOG = `<svg viewBox="0 0 120 80" class="rd" aria-hidden="true">
  <g class="lg b1"><rect x="80" y="44" width="8" height="26" rx="4" class="fur"/></g><g class="lg f1"><rect x="40" y="44" width="8" height="26" rx="4" class="fur"/></g>
- <path class="tl" d="M90 36 q16 -4 18 -20" fill="none" stroke-width="7" stroke-linecap="round"/>
+ <path class="tl t-long" d="M90 36 q16 -4 18 -20" fill="none" stroke-width="7" stroke-linecap="round"/>
+ <path class="tl t-curl" d="M90 36 q14 -2 12 -14 q-2 -7 -8 -3" fill="none" stroke-width="6" stroke-linecap="round"/>
+ <path class="tl t-stub" d="M90 36 q6 -2 7 -8" fill="none" stroke-width="7" stroke-linecap="round"/>
  <ellipse cx="62" cy="42" rx="31" ry="16" class="fur"/><ellipse cx="60" cy="49" rx="20" ry="7" class="belly"/>
  <g class="spots"><circle cx="72" cy="36" r="5"/><circle cx="52" cy="40" r="3"/></g>
  <g class="lg b2"><rect x="72" y="46" width="8" height="25" rx="4" class="fur2"/></g><g class="lg f2"><rect x="48" y="46" width="8" height="25" rx="4" class="fur2"/></g>
@@ -133,7 +160,9 @@ const RUN_DOG = `<svg viewBox="0 0 120 80" class="rd" aria-hidden="true">
  <path class="horn1" d="M34 12 q-2 -12 6 -14 q-4 8 2 14z"/>
  <circle cx="30" cy="26" r="16" class="fur"/><ellipse cx="16" cy="32" rx="10" ry="7.5" class="belly"/><circle cx="8" cy="29" r="3.8" class="nose"/>
  <circle cx="25" cy="21" r="3" class="eye"/><path d="M20 15 l9 2" stroke-width="2.4" stroke-linecap="round" class="brow"/>
- <path d="M11 37 q4 12 8 1z" class="tongue2"/><path class="ear" d="M34 12 q12 2 10 24 q-6 4 -9 -2 q-4 -10 -1 -22z"/></svg>`;
+ <path d="M11 37 q4 12 8 1z" class="tongue2"/><path class="ear e-floppy" d="M34 12 q12 2 10 24 q-6 4 -9 -2 q-4 -10 -1 -22z"/><path class="ear e-up" d="M32 14 L40 -8 L44 16z"/><path class="ear e-crop" d="M33 14 L38 2 L43 15z"/>
+ <path class="r-scar" d="M20 14 L30 30 M22 19 l-3 2 M26 25 l-3 2" stroke-width="1.6"/><ellipse class="r-patch" cx="25" cy="21" rx="5.5" ry="5" fill="#111"/>
+ <text class="r-sweat" x="40" y="4">💦</text><text class="r-dust" x="96" y="78">💨</text><path class="r-tongue" d="M12 37 q2 16 9 3z"/></svg>`;
 const RUNNER = `<svg viewBox="0 0 70 100" class="rp" aria-hidden="true">
  <g class="pl b1"><path d="M34 62 l0 30" stroke-width="8" stroke-linecap="round"/></g><g class="pa b1"><path d="M34 36 l0 20" stroke-width="6" stroke-linecap="round"/></g>
  <rect x="24" y="30" width="22" height="36" rx="10" class="shirt"/>
@@ -218,11 +247,39 @@ const CSS = `
 .rp .sw{font-size:12px;animation:dogZ .6s linear infinite}.rp .bag{font-size:17px}
 .dog-prev{width:88px;height:88px;margin-inline:auto}
 .dog-sw{width:34px;height:34px;min-height:34px;border-radius:50%;border:2px solid var(--line,#e2e8f0);padding:0;cursor:pointer}.dog-sw.on{outline:3px solid var(--accent,#0d6f69);outline-offset:2px}
+.dogv .t-curl,.dogv .t-stub,.dogv .e-up,.dogv .e-crop,.dogv .fangs,.dogv .snarl,.dogv .scar,.dogv .chain,.dogv .muscle{display:none}
+.dogv[data-tail=curl] .t-long,.dogv[data-tail=stub] .t-long{display:none}.dogv[data-tail=curl] .t-curl,.dogv[data-tail=stub] .t-stub{display:inline}
+.dogv .t-curl{transform-origin:89px 84px}.dogv .t-stub{transform-origin:88px 86px}
+.dogv[data-ears=up] .e-floppy,.dogv[data-ears=crop] .e-floppy{display:none}.dogv[data-ears=up] .e-up,.dogv[data-ears=crop] .e-crop{display:inline}
+.dogv .e-up *,.dogv .e-crop *{animation:none!important}.dogv .ein{fill:#e9a99a;opacity:.7}
+.dogv[data-teeth=fangs] .fangs{display:inline;fill:#fff;stroke:#2b1a10;stroke-width:.6}
+.dogv[data-teeth=snarl][data-face=n] .snarl,.dogv[data-teeth=snarl][data-face=d] .snarl,.dogv[data-teeth=snarl][data-face=q] .snarl{display:inline}
+.dogv[data-teeth=snarl][data-face=n] .m.n,.dogv[data-teeth=snarl][data-face=d] .m.d,.dogv[data-teeth=snarl][data-face=q] .m.q,.dogv[data-teeth=snarl] .fang{display:none!important}
+.dogv .snarl-m{fill:#5b1a1a;stroke:#2b1a10;stroke-width:.8}.dogv .teeth{fill:#fff;stroke:#a8a29e;stroke-width:.4}.dogv .wrinkle{stroke:#2b1a10}
+.dogv .scar path{fill:none;stroke:#7f1d1d;stroke-width:1.8;stroke-linecap:round}
+.dogv[data-scar=eye] .s-eye,.dogv[data-scar=cheek] .s-cheek,.dogv[data-scar=patch] .s-patch{display:inline}
+.dogv[data-collar=spikes] .spikes{display:inline;fill:#d4d4d8;stroke:#52525b;stroke-width:.8}.dogv[data-collar=spikes] .collar{stroke:#18181b}
+.dogv[data-collar=chain] .chain{display:inline;fill:none;stroke:#eab308;stroke-width:1.8}.dogv[data-collar=chain] .collar{stroke:transparent}
+.dogv[data-build=strong] .muscle{display:inline;stroke:var(--fur2)}
+.dogv[data-build=strong]{--bs:1.16}.dogv[data-size=fat]{--sz:1.22}.dogv[data-size=thin]{--sz:.8}
+.dogv .body{transform:scale(calc(var(--sz,1)*var(--bs,1)),var(--bs,1))!important}
+.rd .t-curl,.rd .t-stub,.rd .e-up,.rd .e-crop,.rd .r-scar,.rd .r-patch,.rd .r-sweat,.rd .r-dust,.rd .r-tongue{display:none}
+[data-tail=curl] .rd .t-long,[data-tail=stub] .rd .t-long{display:none}[data-tail=curl] .rd .t-curl,[data-tail=stub] .rd .t-stub{display:inline}
+[data-ears=up] .rd .e-floppy,[data-ears=crop] .rd .e-floppy{display:none}[data-ears=up] .rd .e-up,[data-ears=crop] .rd .e-crop{display:inline}
+[data-scar=eye] .rd .r-scar,[data-scar=cheek] .rd .r-scar{display:inline;stroke:#7f1d1d;fill:none}[data-scar=patch] .rd .r-patch{display:inline}
+[data-run=tired] .rd .r-sweat,[data-run=tired] .rd .r-tongue{display:inline}.rd .r-sweat{font-size:13px;animation:dogZ .5s linear infinite}.rd .r-tongue{fill:#ef6f7b}
+[data-run=tired] .rd .tongue2{display:none}[data-run=tired] .ch-gap{animation:chTired var(--dur,4.2s) ease-in forwards}[data-run=tired] .ch-d{animation-duration:.45s}
+[data-run=tired] .rd .lg{animation-duration:.4s}
+@keyframes chTired{0%{width:30px}55%{width:60px}70%{width:150px}80%{width:150px}100%{width:110px}}
+[data-run=beast] .rd .r-dust{display:inline;font-size:20px;animation:dogDust .25s linear infinite}[data-run=beast] .ch-gap{animation:chBeast var(--dur,4.2s) ease-out forwards}
+[data-run=beast] .rd .lg{animation-duration:.14s}[data-run=beast] .ch-d{animation-duration:.14s}[data-run=beast] .rd .eye{filter:drop-shadow(0 0 3px #ef4444)}
+@keyframes chBeast{from{width:60px}to{width:2px}}@keyframes dogDust{from{opacity:1;transform:translateX(0)}to{opacity:0;transform:translateX(14px)}}
 @media (prefers-reduced-motion:reduce){.dogv *,#dog{animation:none!important}.dog-coin,.dog-chase,.dog-fly{display:none}}`;
 
 let el, say, bone, sayT, chatT, base = { face: "n", size: "" }, getStats = () => ({}), busy = false;
 
-function look(node) { node.dataset.dogc = cfg.color; if (cfg.mood === "evil") node.dataset.evil = "1"; else delete node.dataset.evil; node.dataset.acc = cfg.acc; }
+function look(node) { node.dataset.dogc = cfg.color; if (cfg.mood === "evil") node.dataset.evil = "1"; else delete node.dataset.evil;
+  ["acc", "tail", "ears", "scar", "teeth", "collar", "build", "run"].forEach(k => { node.dataset[k] = cfg[k]; }); }
 function ensureCss() { if (!document.getElementById("dogCss")) { const st = document.createElement("style"); st.id = "dogCss"; st.textContent = CSS; document.head.appendChild(st); } }
 function ensure() {
   ensureCss(); if (el) return;
@@ -308,11 +365,12 @@ export function chase(list) {
   ensure(); busy = true; el.style.visibility = "hidden"; if (bone) bone.style.visibility = "hidden";
   const w = document.createElement("div"); w.className = "dog-chase"; look(w);
   const runners = list.slice(0, 3).map((p, i) => `<div class="ch-p"><span class="ch-n">${esc(p.isMe ? "إنت" : p.name)}</span>${RUNNER.replace('class="rp"', `class="rp" style="--sh:${SHIRTS[i]}"`).replace('class="shirt"', `class="shirt" fill="${SHIRTS[i]}"`)}</div>`).join('<div class="ch-sp"></div>');
-  const dur = 4.2 + (list.length - 1) * .7;
+  const dur = (4.2 + (list.length - 1) * .7) * (cfg.run === "beast" ? .75 : cfg.run === "tired" ? 1.25 : 1);
   w.innerHTML = `<div class="ch-row" style="--dur:${dur}s">${runners}<div class="ch-gap"></div><div class="ch-d">${RUN_DOG}</div></div>`;
   document.body.appendChild(w); say.classList.add("up"); woof(); setTimeout(woof, 900); setTimeout(woof, 1900);
-  const one = list.length === 1 ? list[0] : null;
-  setTimeout(() => one ? speak(pick(L(one.isMe ? "chaseMe" : "chase")), { w: one.name, a: one.amountText }, "s", dur * 1000)
+  const one = list.length === 1 ? list[0] : null, nm = list.slice(0, 3).map(p => p.isMe ? "إنت" : p.name).join(" و");
+  if (cfg.run === "tired") setTimeout(() => speak(pick(L("tired")), { w: nm }, "d", 2200), dur * 600);
+  setTimeout(() => cfg.run === "beast" && Math.random() < .5 ? speak(pick(L("beast")), { w: nm }, "s", dur * 1000) : one ? speak(pick(L(one.isMe ? "chaseMe" : "chase")), { w: one.name, a: one.amountText }, "s", dur * 1000)
     : speak(pick(L("chaseAll")), { w: list.slice(0, 3).map(p => p.isMe ? "إنت" : p.name).join(" و") }, "s", dur * 1000), 300);
   setTimeout(() => { w.remove(); busy = false; say?.classList.remove("up"); if (el) { el.style.visibility = ""; anim("jump"); } if (bone) bone.style.visibility = ""; }, dur * 1000 + 100);
   return true;
@@ -371,17 +429,23 @@ export function test() { if (!el) return; woof(); coins(8); anim("jump"); speak(
 
 /* ---------- واجهة الإعدادات (التطبيق بيحطها في «حسابي») ----------
    كل زرار عليه data-act="dogSet" data-id="مفتاح:قيمة" — والتطبيق بينادي setOpt(id) */
-export function setOpt(id) { const [k, v] = String(id).split(":"); if (!(k in DEF)) return; cfg[k] = v === undefined ? !cfg[k] : v; }
+export function setOpt(id) {
+  const [k, v] = String(id).split(":");
+  if (k === "preset") { const P = v === "fierce" ? FIERCE : Object.fromEntries(["mood", "color", "acc", ...PARTS.map(p => p[0])].map(x => [x, DEF[x]])); Object.entries(P).forEach(([a, b]) => { cfg[a] = b; }); return; }
+  if (!(k in DEF)) return; cfg[k] = v === undefined ? !cfg[k] : v; }
 export function settingsHtml() {
   ensureCss(); const s = stats(), l = levelOf(s.bones || 0);
   const b = (id, t, on, extra = "") => `<button type="button" class="btn sm ${on ? "primary" : ""}" data-act="dogSet" data-id="${id}" ${extra}>${t}</button>`;
   const tg = (k, t, sub) => `<label class="toggle"><span class="grow">${t}${sub ? `<span class="tiny" style="display:block">${sub}</span>` : ""}</span><span class="switch"><input type="checkbox" data-act="dogSet" data-id="${k}" ${cfg[k] ? "checked" : ""}><span></span></span></label>`;
-  const prev = `<div class="dogv dog-prev" data-face="h" data-dogc="${cfg.color}" data-acc="${cfg.acc}" ${cfg.mood === "evil" ? 'data-evil="1"' : ""} ${cfg.level ? `data-lv="${l.lv}"` : ""}>${SVG}</div>`;
+  const da = ["acc", ...PARTS.map(p => p[0])].map(k => `data-${k}="${cfg[k]}"`).join(" ");
+  const prev = `<div class="dogv dog-prev" data-face="n" data-dogc="${cfg.color}" ${da} ${cfg.mood === "evil" ? 'data-evil="1"' : ""} ${cfg.level ? `data-lv="${l.lv}"` : ""}>${SVG}</div>`;
   return `<div class="np-list">
    ${prev}
    ${cfg.level ? `<p class="tiny" style="text-align:center;margin:0">⭐ لِفل ${l.lv + 1} — ${l.title}${cfg.feed ? ` · أكل ${s.bones || 0} عضمة` : ""}${l.next != null ? ` · فاضل ${l.next - (s.bones || 0)} للترقية` : ""}</p>` : ""}
    <div class="toggle"><span class="grow">الشخصية</span><div class="actions">${b("mood:nice", "😇 طيب", cfg.mood !== "evil")}${b("mood:evil", "😈 شرير", cfg.mood === "evil")}</div></div>
    <div class="toggle"><span class="grow">اللون</span><div class="actions">${COLORS.map(([k, t, c]) => `<button type="button" class="dog-sw ${cfg.color === k ? "on" : ""}" data-act="dogSet" data-id="color:${k}" title="${t}" aria-label="${t}" style="background:${k === "spot" ? `radial-gradient(circle at 30% 35%,#222 18%,transparent 20%),radial-gradient(circle at 70% 65%,#222 14%,transparent 16%),${c}` : c}"></button>`).join("")}</div></div>
+   <div class="actions" style="justify-content:center">${b("preset:fierce", "🔥 شرس جدًا", false)}${b("preset:cute", "🐶 كيوت", false)}</div>
+   ${PARTS.map(([k, t, opts]) => `<div class="toggle"><span class="grow">${t}</span><div class="actions">${opts.map(([v, n]) => b(k + ":" + v, n, cfg[k] === v)).join("")}</div></div>`).join("")}
    <div class="toggle"><span class="grow">الإكسسوار</span><div class="actions">${ACCS.map(([k, t]) => b("acc:" + k, t, cfg.acc === k)).join("")}</div></div>
    ${tg("sound", "صوت (نباح خفيف)")}
    <div class="toggle"><span class="grow">مستوى الرغي</span><div class="actions">${TALK.map((t, i) => b("talk:" + i, t, cfg.talk === i)).join("")}</div></div>
