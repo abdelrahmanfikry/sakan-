@@ -1131,7 +1131,7 @@ function jarView(head){
 /* ---------------- تقرير الأسبوع ---------------- */
 function weekData(off){
   const w=C.weekRange(off), pw=C.weekRange(off+1), inW=(d,r)=>d>=r.from&&d<=r.to;
-  const isRent=e=>e.category==="الإيجار"||/ايجار|إيجار/.test(e.title||"");
+  const isRent=e=>e.category==="الإيجار"||e.category==="إيجار"||/ايجار|إيجار/.test(e.title||"");
   const rent=S.expenses.filter(e=>inW(e.date||"",w)&&isRent(e));
   const ex=S.expenses.filter(e=>inW(e.date||"",w)&&!isRent(e)), pex=S.expenses.filter(e=>inW(e.date||"",pw)&&!isRent(e));
   const tot=ex.reduce((a,e)=>a+(+e.amount||0),0), ptot=pex.reduce((a,e)=>a+(+e.amount||0),0);
@@ -1141,43 +1141,97 @@ function weekData(off){
   const pays=S.payments.filter(p=>inW(p.date||"",w)&&C.confirmed(p));
   const bal=C.balances(data(),""); const debtor=active().map(m=>({id:m.id,net:bal[m.id]?.net||0})).sort((a,b)=>a.net-b.net)[0];
   const rises=F("prices")?C.priceGroups(S.prices).filter(g=>g.prev&&g.change>=5&&inW(g.last.date||"",w)):[];
-  return {w,ex,tot,ptot,paid,share,byCat,pays,debtor,rises,rent};
+  /* الشهر لحد آخر يوم في الأسبوع + توقّع آخر الشهر */
+  const mo=w.to.slice(0,7), dom=+w.to.slice(8,10), dim=new Date(Date.UTC(+mo.slice(0,4),+mo.slice(5,7),0)).getUTCDate();
+  const mtd=S.expenses.filter(e=>(e.date||"").startsWith(mo)&&(e.date||"")<=w.to&&!isRent(e)).reduce((a,e)=>a+(+e.amount||0),0);
+  const forecast=dom>=5&&dom<dim?mtd/dom*dim:0;
+  /* الجوايز */
+  const byDay={}; ex.forEach(e=>{ byDay[e.date]=(byDay[e.date]||0)+(+e.amount||0); });
+  const topDay=Object.entries(byDay).sort((a,b)=>b[1]-a[1])[0];
+  const cheap=ex.filter(e=>+e.amount>0).sort((a,b)=>a.amount-b.amount)[0];
+  const memOf=uid=>S.users?.[uid]?.memberId;
+  const owls=ex.filter(e=>{ if(!e.createdAt) return false; const h=new Date(e.createdAt).getHours(); return h>=0&&h<5; });
+  const owlCnt={}; owls.forEach(e=>{ const m=memOf(e.createdBy); if(m) owlCnt[m]=(owlCnt[m]||0)+1; });
+  const owl=Object.entries(owlCnt).sort((a,b)=>b[1]-a[1])[0];
+  const recCnt={}; ex.forEach(e=>{ const m=memOf(e.createdBy); if(m) recCnt[m]=(recCnt[m]||0)+1; });
+  const scribe=Object.entries(recCnt).sort((a,b)=>b[1]-a[1])[0];
+  let late=null; if(debtor&&debtor.net<-1){ const lp=S.payments.filter(p=>p.from===debtor.id&&C.confirmed(p)).map(p=>p.date||"").sort().pop(); late={id:debtor.id,days:lp?Math.round((new Date(w.to)-new Date(lp))/864e5):null}; }
+  /* لقب ممول السكن: كام أسبوع ورا بعض نفس الشخص دفع أكتر واحد */
+  const topPayer=o=>{ const r=C.weekRange(o), p={}; S.expenses.forEach(e=>{ if(inW(e.date||"",r)&&!isRent(e)) p[e.paidBy]=(p[e.paidBy]||0)+(+e.amount||0); }); return Object.entries(p).sort((a,b)=>b[1]-a[1])[0]?.[0]; };
+  const tp0=topPayer(off); let streak=0; if(tp0) for(let k=off;k<off+12&&topPayer(k)===tp0;k++) streak++;
+  return {w,ex,tot,ptot,paid,share,byCat,pays,debtor,rises,rent,mtd,forecast,mo,topDay,cheap,owl,scribe,late,tp0,streak};
 }
+const DAY_AR=["الحد","الاتنين","التلات","الأربع","الخميس","الجمعة","السبت"];
 function weeklyText(d){
-  const pick=(arr,seed)=>arr[Math.abs([...seed].reduce((a,c)=>a*31+c.charCodeAt(0)|0,7))%arr.length];
-  const sd=d.w.from, L=[]; const fmt=n=>money(n);
+  const pick=(arr,seed)=>arr[Math.abs([...String(seed)].reduce((a,c)=>a*31+c.charCodeAt(0)|0,7))%arr.length];
+  const sd=d.w.from, L=[]; const fmt=n=>money(n), nm=id=>mName(id).split(" ")[0];
   L.push(`📊 تقرير أسبوع ${S.house.name||"السكن"}`); L.push(`من ${d.w.from} لـ ${d.w.to}`); L.push("");
   d.rent.forEach(e=>L.push(`🏠 ${e.title} اتدفع (${fmt(e.amount)}) — شكرًا لـ ${mName(e.paidBy)} 🙏`)); if(d.rent.length) L.push("");
-  if(!d.ex.length){ L.push(pick(["الأسبوع ده محدش صرف ولا جنيه… إحنا عايشين على الهوا؟ 🌬️","صفر مصاريف! يا إما بقينا زهّاد يا إما محدش بيسجّل 👀"],sd)); return L.join("\n"); }
+  if(!d.ex.length){ L.push(pick(["الأسبوع ده محدش صرف ولا جنيه… إحنا عايشين على الهوا؟ 🌬️","صفر مصاريف! يا إما بقينا زهّاد يا إما محدش بيسجّل 👀","ولا مليم اتصرف… السكن في وضع الصيام 🕌","مفيش مصاريف خالص — هو إحنا مسافرين ومحدش قالي؟ ✈️"],sd)); return L.join("\n"); }
   L.push(`💸 صرفنا ${fmt(d.tot)} في ${d.ex.length} بند${d.rent.length?" (من غير الإيجار)":""}`);
-  if(d.ptot>0){ const c=Math.round((d.tot-d.ptot)/d.ptot*100); if(c>=10) L.push(pick([`📈 أكتر من الأسبوع اللي فات بـ ${c}٪… مين فتح المحفظة على البحري؟`,`📈 زيادة ${c}٪ عن الأسبوع اللي فات — الفلوس بتجري يا جماعة`],sd)); else if(c<=-10) L.push(pick([`👏 وفّرنا ${-c}٪ عن الأسبوع اللي فات — كمّلوا كده يا أبطال`,`📉 أقل بـ ${-c}٪ من الأسبوع اللي فات، شكلنا بقينا عاقلين`],sd)); }
+  if(d.ptot>0){ const c=Math.round((d.tot-d.ptot)/d.ptot*100);
+    if(c>=10) L.push(pick([`📈 أكتر من الأسبوع اللي فات بـ ${c}٪… مين فتح المحفظة على البحري؟`,`📈 زيادة ${c}٪ عن الأسبوع اللي فات — الفلوس بتجري يا جماعة`,`📈 +${c}٪… المحفظة بتعيّط في الركن 😭`,`📈 طلعنا ${c}٪ عن الأسبوع اللي فات — حد يقفل الحنفية`],sd));
+    else if(c<=-10) L.push(pick([`👏 وفّرنا ${-c}٪ عن الأسبوع اللي فات — كمّلوا كده يا أبطال`,`📉 أقل بـ ${-c}٪ من الأسبوع اللي فات، شكلنا بقينا عاقلين`,`📉 −${-c}٪… أخيرًا حد سمع الكلام 🧘`,`💚 وفّرنا ${-c}٪ — البنك المركزي فخور بينا`],sd));
+    else L.push(pick(["➖ قريب من الأسبوع اللي فات — ثبات انفعالي في الصرف 😐","➖ نفس مستوى الأسبوع اللي فات تقريبًا — على الأقل مش بنزيد"],sd)); }
+  if(d.mtd>0){ let s=`📆 ${monthName(d.mo)} لحد دلوقتي: ${fmt(d.mtd)}`; if(d.forecast>d.mtd) s+=pick([` — لو كمّلنا كده هنقفل على ${fmt(Math.round(d.forecast/50)*50)} 😬`,` — ماشيين على ${fmt(Math.round(d.forecast/50)*50)} آخر الشهر 🫣`],sd+"f"); L.push(s); }
   L.push("");
   const payers=Object.entries(d.paid).sort((a,b)=>b[1]-a[1]); const [tp,tv]=payers[0]||[];
-  if(tv>0) L.push(pick([`💪 ${mName(tp)} شايل السكن على كتافه — دفع ${fmt(tv)}`,`🦸 بطل الأسبوع: ${mName(tp)} دفع ${fmt(tv)}`,`👑 ${mName(tp)} الممول الرسمي للسكن الأسبوع ده (${fmt(tv)})`],sd+tp));
+  if(tv>0){
+    if(d.streak>=3) L.push(pick([`👑 ${mName(tp)} ممول السكن ${d.streak} أسابيع ورا بعض (${fmt(tv)} الأسبوع ده) — نعملّه تمثال؟`,`🏛️ ${mName(tp)} للأسبوع رقم ${d.streak} على التوالي شايل السكن (${fmt(tv)}) — البنك الأهلي بيغير منه`],sd+tp));
+    else L.push(pick([`💪 ${mName(tp)} شايل السكن على كتافه — دفع ${fmt(tv)}`,`🦸 بطل الأسبوع: ${mName(tp)} دفع ${fmt(tv)}`,`👑 ${mName(tp)} الممول الرسمي للسكن الأسبوع ده (${fmt(tv)})`,`🏦 ${mName(tp)} اشتغل بنك السكن — طلّع ${fmt(tv)}`],sd+tp)); }
   const zero=payers.filter(([k,v])=>v===0&&d.share[k]>0).map(([k])=>mName(k));
-  const pl=zero.length>1; if(zero.length) L.push(pick([`😴 ${zero.join(" و")} ${pl?"مدفعوش":"مدفعش"} ولا جنيه… إحنا مش زعلانين، إحنا بس بنسجّل 📝`,`🛌 ${zero.join(" و")} ${pl?"نايمين في العسل — كلوا وشربوا ومدفعوش":"نايم في العسل — كل وشرب ومدفعش"}`],sd+zero[0]));
+  const pl=zero.length>1; if(zero.length) L.push(pick([`😴 ${zero.join(" و")} ${pl?"مدفعوش":"مدفعش"} ولا جنيه… إحنا مش زعلانين، إحنا بس بنسجّل 📝`,`🛌 ${zero.join(" و")} ${pl?"نايمين في العسل — كلوا وشربوا ومدفعوش":"نايم في العسل — كل وشرب ومدفعش"}`,`🫥 ${zero.join(" و")} ${pl?"وضع التخفي شغال — مفيش ولا جنيه منهم":"وضع التخفي شغال — مفيش ولا جنيه منه"}`],sd+zero[0]));
   const cats=Object.entries(d.byCat).sort((a,b)=>b[1]-a[1]); const [tc,tcv]=cats[0];
   const pct=Math.round(tcv/d.tot*100);
-  const food=/غدا|غداء|فطار|عشا|اكل|أكل|مطعم/; const ride=/اوبر|أوبر|مواصل/;
-  if(food.test(tc)) L.push(pick([`🍗 الأكل خد ${pct}٪ من المصاريف… إحنا ساكنين ولا فاتحين مطعم؟`,`🍔 ${pct}٪ أكل! البطون شغالة أوفر تايم`],sd));
+  const food=/غدا|غداء|فطار|عشا|اكل|أكل|مطعم/; const ride=/اوبر|أوبر|مواصل/; const bills=/كهرب|مياه|ميه|غاز|نت|انترنت|فاتور/;
+  if(food.test(tc)) L.push(pick([`🍗 الأكل خد ${pct}٪ من المصاريف… إحنا ساكنين ولا فاتحين مطعم؟`,`🍔 ${pct}٪ أكل! البطون شغالة أوفر تايم`,`🍕 ${pct}٪ أكل — الدايت اتأجل للأسبوع الجاي كالعادة`,`🥘 ${pct}٪ من فلوسنا راحت في البطن… استثمار ناجح`],sd));
   else if(ride.test(tc)) L.push(pick([`🚕 ${tc} خد ${pct}٪ — الرجلين بقت للزينة بس`,`🚖 ${pct}٪ مواصلات… السواقين بيدعولنا`],sd));
+  else if(bills.test(tc)) L.push(pick([`💡 ${tc} خد ${pct}٪ — حد يطفي النور وهو خارج 🙏`,`🔌 ${pct}٪ فواتير… الشقة بتاكل كهربا أكتر مننا`],sd));
   else L.push(`🏷️ أكتر حاجة صرفنا عليها: ${tc} (${pct}٪)`);
-  const big=d.ex.slice().sort((a,b)=>b.amount-a.amount)[0]; L.push(`💎 أغلى بند: «${big.title}» بـ ${fmt(big.amount)} (${mName(big.paidBy)})`);
-  const me_=Object.entries(d.share).sort((a,b)=>b[1]-a[1])[0]; if(me_&&me_[1]>0) L.push(`🍽️ أكتر واحد استفاد: ${mName(me_[0])} — نصيبه ${fmt(me_[1])}`);
+  const big=d.ex.slice().sort((a,b)=>b.amount-a.amount)[0]; L.push(`💎 أغلى بند: «${big.title}» بـ ${fmt(big.amount)} (${nm(big.paidBy)})`);
+  const shs=Object.values(d.share).filter(v=>v>0), me_=Object.entries(d.share).sort((a,b)=>b[1]-a[1])[0]; if(me_&&me_[1]>0&&Math.max(...shs)-Math.min(...shs)>=1) L.push(pick([`🍽️ أكتر واحد اتصرف عليه: ${mName(me_[0])} (${fmt(me_[1])}) — السكن بيدلّعه`,`🍽️ أكبر نصيب من المصاريف: ${mName(me_[0])} (${fmt(me_[1])}) — الخير كله رايح له`],sd+me_[0]));
   d.rises.slice(0,2).forEach(g=>L.push(`😤 ${g.name} غلي ${C.r2(g.change)}٪ (بقى ${fmt(g.last.price)})`));
   if(F("rentJar")){ const cfg=jarCfg(); if(+cfg.amount>0){ const st=C.jarStatus(cfg,S.roster,S.jar); const b=st.rows.slice().sort((a,b)=>b.pct-a.pct)[0]; if(b&&b.pct>0) L.push(`🐷 أشطر واحد في حصالة الإيجار: ${mName(b.id)} (${b.pct}٪)`); } }
+  /* جوايز الأسبوع */
+  const A=[];
+  if(d.topDay&&Object.keys(d.byCat).length&&d.ex.length>=3){ const wd=DAY_AR[new Date(d.topDay[0]+"T12:00:00Z").getUTCDay()]; A.push(pick([`📅 أفشخ يوم: ${wd} (${fmt(d.topDay[1])})`,`📅 يوم الفشخ الرسمي: ${wd} — ${fmt(d.topDay[1])} في يوم واحد`],sd+"d")); }
+  if(d.cheap&&d.ex.length>=3) A.push(pick([`🪙 أبخل بند: «${d.cheap.title}» بـ ${fmt(d.cheap.amount)} — مين بيتقشف؟`,`🪙 أرخص بند: «${d.cheap.title}» بـ ${fmt(d.cheap.amount)} — التوفير بيبدأ من هنا`],sd+"c"));
+  if(d.owl) A.push(pick([`🦉 بومة السكن: ${nm(d.owl[0])} — سجّل ${d.owl[1]>1?d.owl[1]+" بنود":"بند"} بعد ١٢ بالليل`,`🦉 ${nm(d.owl[0])} بيسجّل مصاريف والناس نايمة — ${d.owl[1]>1?d.owl[1]+" بنود":"بند"} بعد نص الليل`],sd+"o"));
+  if(d.scribe&&d.scribe[1]>=3) A.push(pick([`✍️ المحاسب الرسمي: ${nm(d.scribe[0])} — سجّل ${d.scribe[1]} بند`,`✍️ ${nm(d.scribe[0])} سجّل ${d.scribe[1]} بند — نعيّنه مدير مالي؟`],sd+"s"));
+  if(d.late&&d.late.days==null) A.push(pick([`🐌 المتأخر: ${nm(d.late.id)} — لسه ماحوّلش ولا مرة`,`🐌 ${nm(d.late.id)} وإنستاباي لسه متعرفوش على بعض`],sd+"l"));
+  else if(d.late&&d.late.days>=7) A.push(pick([`🐌 المتأخر: ${nm(d.late.id)} — آخر تحويل من ${d.late.days} يوم`,`🐌 ${nm(d.late.id)} آخر مرة حوّل كانت من ${d.late.days} يوم… إنستاباي نسيه`],sd+"l"));
+  if(A.length){ L.push(""); L.push("🏆 جوايز الأسبوع"); A.forEach(x=>L.push(x)); }
+  /* الصافي */
+  const net=active().map(m=>({id:m.id,n:(d.paid[m.id]||0)-(d.share[m.id]||0)})).filter(x=>Math.abs(x.n)>=1).sort((a,b)=>b.n-a.n);
+  if(net.length){ L.push(""); L.push("⚖️ صافي الأسبوع (دفع − نصيبه):"); L.push(net.map(x=>`${nm(x.id)} ${x.n>0?"+":"−"}${fmt(Math.abs(x.n))}`).join(" · ")); }
   L.push("");
   if(d.pays.length) L.push(`🔁 ${d.pays.length} تحويل اتعمل الأسبوع ده`);
-  if(d.debtor&&d.debtor.net<-1) L.push(pick([`⏰ أكبر حساب مفتوح على ${mName(d.debtor.id)} بـ ${fmt(-d.debtor.net)} — إنستاباي مستنيك 😅`,`📌 ${mName(d.debtor.id)} عليه ${fmt(-d.debtor.net)}… الحساب يجمع`],sd+d.debtor.id));
+  if(d.debtor&&d.debtor.net<-1) L.push(pick([`⏰ أكبر حساب مفتوح على ${mName(d.debtor.id)} بـ ${fmt(-d.debtor.net)} — إنستاباي مستنيك 😅`,`📌 ${mName(d.debtor.id)} عليه ${fmt(-d.debtor.net)}… الحساب يجمع`,`⏳ ${mName(d.debtor.id)} عليه ${fmt(-d.debtor.net)} — مش بنستعجلك، إحنا بس بنفكّرك كل أسبوع 🙂`],sd+d.debtor.id));
   else L.push("✅ الحسابات كلها متصفّية تقريبًا — عاش");
   L.push(""); L.push(`التفاصيل: ${location.origin+location.pathname}`);
   return L.join("\n");
+}
+/* التقرير ككارت صورة للواتساب */
+async function weeklyImage(txt){
+  const lines=txt.split("\n").filter(l=>!/^التفاصيل:/.test(l)); while(lines.length&&!lines[lines.length-1].trim()) lines.pop();
+  const W=1080, P=64, fs=34, lh=56, font=`${fs}px "Cairo","Segoe UI",Tahoma,sans-serif`;
+  const cv=document.createElement("canvas"), cx=cv.getContext("2d"); cx.font=font;
+  const wrap=[]; lines.forEach((l,i)=>{ if(!l.trim()){ wrap.push({t:"",gap:1}); return; } let cur=""; l.split(" ").forEach(wd=>{ const t=cur?cur+" "+wd:wd; if(cx.measureText(t).width>W-2*P-40&&cur){ wrap.push({t:cur,i}); cur=wd; } else cur=t; }); wrap.push({t:cur,i}); });
+  const H=P*2+60+wrap.reduce((a,x)=>a+(x.gap?24:lh),0)+70;
+  cv.width=W; cv.height=H; const g=cx.createLinearGradient(0,0,W,H); g.addColorStop(0,"#0f766e"); g.addColorStop(1,"#1e3a8a"); cx.fillStyle=g; cx.fillRect(0,0,W,H);
+  cx.fillStyle="rgba(255,255,255,.96)"; const r=36, x0=P/2, y0=P/2, w0=W-P, h0=H-P; cx.beginPath(); cx.moveTo(x0+r,y0); cx.arcTo(x0+w0,y0,x0+w0,y0+h0,r); cx.arcTo(x0+w0,y0+h0,x0,y0+h0,r); cx.arcTo(x0,y0+h0,x0,y0,r); cx.arcTo(x0,y0,x0+w0,y0,r); cx.fill();
+  cx.direction="rtl"; cx.textAlign="right"; cx.textBaseline="middle"; let y=P+40;
+  wrap.forEach((x,k)=>{ if(x.gap){ y+=24; return; } const head=x.i===0||/^🏆|^⚖️/.test(x.t); cx.font=(head?"bold ":"")+(x.i===0?"44px":fs+"px")+` "Cairo","Segoe UI",Tahoma,sans-serif`; cx.fillStyle=x.i===0?"#0f766e":x.i===1?"#64748b":"#0f172a"; cx.fillText(x.t,W-P-20,y); y+=x.i===0?72:lh; });
+  cx.font=`24px "Segoe UI",Tahoma,sans-serif`; cx.fillStyle="#94a3b8"; cx.textAlign="center"; cx.fillText("سكن · "+location.host+location.pathname,W/2,H-P/2-36);
+  const blob=await new Promise(res=>cv.toBlob(res,"image/png")); const file=new File([blob],"sakan-week.png",{type:"image/png"});
+  try{ if(navigator.canShare&&navigator.canShare({files:[file]})){ await navigator.share({files:[file],text:"تقرير الأسبوع 📊"}); return; } }catch(e){ if(e.name==="AbortError") return; }
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="sakan-week.png"; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); toast("اتنزلت الصورة — ابعتها على الجروب");
 }
 function weeklyView(head){
   const off=S.weekOff||0, d=weekData(off), txt=weeklyText(d);
   return head("تقرير الأسبوع",`${d.w.from} ← ${d.w.to}`,`<button class="btn sm" data-act="weekPrev">‹ الأسبوع اللي قبله</button>${off>0?`<button class="btn sm" data-act="weekNext">اللي بعده ›</button>`:""}`)+
   `<section class="card"><div style="white-space:pre-wrap;line-height:1.9;font-size:15px">${esc(txt)}</div>
-   <div class="actions" style="margin-top:14px"><a class="btn primary" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener noreferrer">${icon("wa")} ابعته للجروب</a><button class="btn" data-copy="${esc(txt)}" data-msg="اتنسخ التقرير">${icon("copy")} نسخ</button></div></section>
+   <div class="actions" style="margin-top:14px"><a class="btn primary" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener noreferrer">${icon("wa")} ابعته للجروب</a><button class="btn" data-act="weekImg">${icon("sparkle")} ابعته كصورة</button><button class="btn" data-copy="${esc(txt)}" data-msg="اتنسخ التقرير">${icon("copy")} نسخ</button></div></section>
   ${d.ex.length?`<section class="card"><div class="card-head"><h2 class="h">مين دفع ومين استفاد</h2></div><div class="list">${active().map(m=>{ const p=d.paid[m.id]||0, s=d.share[m.id]||0, n=p-s; return `<div class="row-item"><div class="grow"><b>${esc(m.name)}</b><div class="tiny">دفع ${money(p)} · نصيبه ${money(s)}</div></div><span class="chip ${n>0.5?"pos":n<-0.5?"neg":""}">${n>0.5?"+":""}${money(n)}</span></div>`; }).join("")}</div></section>`:""}`;
 }
 
@@ -1879,6 +1933,7 @@ function handle(a,b={dataset:{}}){
     case "jarCfg": { const c=jarCfg(); return simpleModal("إعداد حصالة الإيجار",[{id:"amount",label:"الإيجار الشهري",type:"number",value:c.amount||"",attrs:'min="0"'},{id:"dueDay",label:"يوم الدفع في الشهر",type:"number",value:c.dueDay||1,attrs:'min="1" max="28"'}],async v=>{ await updateDoc(doc(db,"houses",S.hid),{jarCfg:{amount:C.r2(v.amount),dueDay:Math.min(28,Math.max(1,+v.dueDay||1))}}); toast("اتحفظ"); }); }
     case "weekPrev": S.weekOff=(S.weekOff||0)+1; return render();
     case "weekNext": S.weekOff=Math.max(0,(S.weekOff||0)-1); return render();
+    case "weekImg": return weeklyImage(weeklyText(weekData(S.weekOff||0)));
     case "goSettings": return go("settings");
     case "addExp": return expModal();
     case "editExp": return E&&expModal(E);
