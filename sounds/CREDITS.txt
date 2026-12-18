@@ -1,0 +1,6 @@
+أصوات كلب السكن — مصدرها حزمة @storytype/sounds-earshot (MIT) المبنية على earshot بتاع Leon Lin،
+ومعمولة من تسجيلات ملكية عامة (CC0 1.0):
+
+bark.mp3  (dog/bark):  "Barking Dog #2" و"Old dog barking #2" — BigSoundBank (bigsoundbank.com)،
+                       "Single Dog Bark" — kwahmah_02 (freesound)
+growl.mp3 (bear/growl, مقطوع 1.5 ثانية): "Bear Angry Growl" — celldroid (freesound)
