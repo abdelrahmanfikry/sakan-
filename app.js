@@ -3,7 +3,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRe
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, getDocs, getCountFromServer, where, addDoc as fbAdd, setDoc as fbSet, updateDoc as fbUpd, deleteDoc as fbDel, getDoc, writeBatch, deleteField, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 import * as C from "./core.js?v=7";
-import * as Dog from "./dog.js?v=4";
+import * as Dog from "./dog.js?v=5";
 const { esc, r2, today, monthOf, monthName, iso, fmtDT, safeUrl, waPhone, icon, FUND } = C;
 
 const root = document.getElementById("root");
@@ -454,6 +454,20 @@ function dogStats(){
   const lastPayDays=lp?Math.floor((Date.now()-new Date(lp))/864e5):null;
   return {debtors,bones:cp.length,lastPayDays,receiptAt:200,openDebt,idleDays,sadAt:Math.max(1000,(+debtCfg().limit||500)*2),bigAt:Math.max(500,Math.round(avg*3)),smallAt:20,fmt:money};
 }
+/* الكلب بيعلّق على اللي بيعمله الباقي + ملخص من آخر زيارة */
+function dogWatch(){
+  const uid=S.user?.uid; if(!uid||!S.hid) return; const k="sakan-dog-last-"+S.hid;
+  const ex=S.expenses, pc=S.payments.filter(p=>C.confirmed(p)), first=n=>mName(n).split(" ")[0];
+  if(!S.dogSeen||S.dogSeen.hid!==S.hid){ S.dogSeen={hid:S.hid,e:new Set(ex.map(e=>e.id)),p:new Set(pc.map(p=>p.id))};
+    const last=store.get(k);
+    if(last){ const ne=ex.filter(e=>e.createdBy!==uid&&(e.createdAt||"")>last), np=pc.filter(p=>p.confirmedBy!==uid&&(p.confirmedAt||"")>last);
+      Dog.onSummary({n:ne.length,total:ne.reduce((a,e)=>a+(+e.amount||0),0),p:np.length},{fmt:money}); }
+    store.set(k,iso()); return; }
+  const evs=[], big=Math.max(100,dogStats().bigAt/2);
+  ex.forEach(e=>{ if(S.dogSeen.e.has(e.id)) return; S.dogSeen.e.add(e.id); if(e.createdBy!==uid&&(+e.amount||0)>=big) evs.push({kind:"exp",who:first(e.paidBy),amount:+e.amount||0,title:e.title||""}); });
+  pc.forEach(p=>{ if(S.dogSeen.p.has(p.id)) return; S.dogSeen.p.add(p.id); if(p.confirmedBy!==uid) evs.push({kind:"pay",from:first(p.from),to:first(p.to),amount:+p.amount||0}); });
+  store.set(k,iso()); if(evs.length) Dog.onOthers(evs,{fmt:money});
+}
 function render(){
   if(!S.user) return;
   if(!S.hid) return;
@@ -488,7 +502,7 @@ function render(){
   </div>`;
   const hs=root.querySelector("#houseSel"); hs&&(hs.onchange=()=>openHouse(hs.value)); const ah=root.querySelector("#accHouse"); ah&&(ah.onchange=()=>openHouse(ah.value));
   if(ready) bindView();
-  if(ready){ if(!S.dogInit){ S.dogInit=true; Dog.init(dogStats); } else Dog.refresh(); }
+  if(ready){ if(!S.dogInit){ S.dogInit=true; Dog.init(dogStats); } else Dog.refresh(); try{ dogWatch(); }catch(e){ console.warn("dog",e); } }
 }
 function viewHtml(){
   const V={account,super:superView,booking:bookingView,prices:pricesView,jar:jarView,weekly:weeklyView,home,notifs,expenses,payments,loans,fund,shopping,chores,guests,board,polls,meters,deposits,contacts,members,stats,closing,activity,audit:auditView,settings};

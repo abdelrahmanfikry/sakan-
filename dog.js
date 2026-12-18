@@ -6,8 +6,9 @@
 /* ---------- الإعدادات ---------- */
 const DEF = { on: "1", sound: "0", talk: "1", name: "قرش", mood: "nice", color: "brown", acc: "none",
   feed: "1", level: "1", clock: "1", receipt: "1", game: "1", group: "1", sign: "1",
+  others: "1", season: "1",
   tail: "long", ears: "floppy", scar: "none", teeth: "none", collar: "plain", build: "normal", run: "normal" };
-const BOOL = ["on", "sound", "feed", "level", "clock", "receipt", "game", "group", "sign"];
+const BOOL = ["on", "sound", "feed", "level", "clock", "receipt", "game", "group", "sign", "others", "season"];
 const key = k => k === "on" ? "sakan-dog" : "sakan-dog-" + k;
 const rd = k => { try { const v = localStorage.getItem(key(k)); return v == null ? DEF[k] : v; } catch (_) { return DEF[k]; } };
 const wr = (k, v) => { try { localStorage.setItem(key(k), v); } catch (_) {} };
@@ -17,7 +18,7 @@ export const cfg = new Proxy({}, {
 });
 export const TALK = ["هادي", "عادي", "رغّاي"];
 export const COLORS = [["brown", "بني", "#c98b4f"], ["golden", "دهبي", "#f2b84b"], ["white", "أبيض", "#f1efec"], ["gray", "رمادي", "#9ca3af"], ["black", "أسود", "#3f3f46"], ["spot", "مبقّع", "#f1efec"]];
-export const ACCS = [["none", "بدون"], ["fez", "طربوش"], ["glasses", "نضارة"], ["scarf", "كوفية"], ["crown", "تاج"], ["bow", "بابيون"], ["cap", "كاب"]];
+export const ACCS = [["none", "بدون"], ["fez", "طربوش"], ["glasses", "نضارة"], ["shades", "نضارة شمس"], ["scarf", "كوفية"], ["crown", "تاج"], ["bow", "بابيون"], ["cap", "كاب"], ["santa", "بابا نويل"], ["party", "طاقية عيد"], ["lantern", "فانوس"]];
 /* تفاصيل الشكل — [مفتاح, عنوان, [[قيمة, اسم]...]] */
 export const PARTS = [
   ["tail", "الديل", [["long", "طويل"], ["curl", "ملفوف"], ["stub", "مقطوع"]]],
@@ -32,7 +33,21 @@ export const FIERCE = { mood: "evil", color: "black", tail: "stub", ears: "crop"
 export const FEATS = [["feed", "الأكل والجوع", "كل تحويل يتأكد = عضمة · يجوع لو عدّى أسبوع من غير تحويلات"], ["level", "اللِّفل والترقية", "بيكبر ويترقّى مع التحويلات"],
   ["clock", "حسب الوقت", "صباح الفل الصبح · بينام بعد ١ بالليل"], ["receipt", "فين الإيصال؟", "بيبص بشك على مصروف كبير من غير صورة إيصال"],
   ["game", "لعبة العضمة", "عضمة جنبه — دوس عليها وهو يجري يجيبها"], ["group", "المطاردة الجماعية", "لو أكتر من واحد عليهم فلوس يجري وراهم كلهم"],
-  ["sign", "رأيه في تقرير الأسبوع", "سطر بإمضائه في آخر التقرير"]];
+  ["sign", "رأيه في تقرير الأسبوع", "سطر بإمضائه في آخر التقرير"],
+  ["others", "يعلّق على اللي بيعمله الباقي", "مصاريف كبيرة وتحويلات من الساكنين التانيين + ملخص من آخر زيارة"],
+  ["season", "لبس المناسبات", "فانوس رمضان، طاقية العيد، بابا نويل، كوفية الشتا، نضارة الصيف — بيغطي على إكسسوارك"]];
+
+/* ---------- المناسبات (الهجري بيتحسب من المتصفح) ---------- */
+function hijri(d) { try { const p = new Intl.DateTimeFormat("en-u-ca-islamic-umalqura", { month: "numeric", day: "numeric" }).formatToParts(d); return { m: +p.find(x => x.type === "month").value, d: +p.find(x => x.type === "day").value }; } catch (_) { return null; } }
+export function occasion(d = new Date()) {
+  const h = hijri(d), m = d.getMonth() + 1, day = d.getDate();
+  if (h) { if (h.m === 9) return { k: "ramadan", acc: "lantern", t: "رمضان" }; if (h.m === 10 && h.d <= 3) return { k: "fitr", acc: "party", t: "عيد الفطر" }; if (h.m === 12 && h.d >= 10 && h.d <= 13) return { k: "adha", acc: "party", t: "عيد الأضحى" }; }
+  if ((m === 12 && day >= 24) || (m === 1 && day === 1)) return { k: "xmas", acc: "santa", t: "رأس السنة" };
+  if (m === 12 || m <= 2) return { k: "winter", acc: "scarf", t: "الشتا" };
+  if (m >= 6 && m <= 8) return { k: "summer", acc: "shades", t: "الصيف" };
+  return null;
+}
+const curAcc = () => (cfg.season && occasion()?.acc) || cfg.acc;
 const LV = [[0, "جرو"], [5, "كلب البيت"], [20, "كلب حراسة"], [50, "ظابط الحسابات"], [100, "المدير المالي"]];
 export const levelOf = n => { let i = 0; LV.forEach(([t], k) => { if (n >= t) i = k; }); return { lv: i, title: LV[i][1], next: LV[i + 1]?.[0] ?? null }; };
 
@@ -58,6 +73,13 @@ const LINES = {
   chase: ["استنى يا {w}! عليك {a} 🐕💨", "{w} هات الـ{a} وأنا أسيبك 😤", "مش هتهرب يا {w}… {a} مش هتتنسي!"],
   chaseMe: ["إنت يا عم! عليك {a} 🐕💨 حوّل وأنا أهدى", "بجري وراك إنت… {a} يا معلم 😤"],
   chaseAll: ["استنوا يا {w}! محدش هيهرب 🐕💨", "{w}… الحساب يجمع وأنا وراكم 😤"],
+  othersBig: ["{w} لسه صرف {a} على «{t}» 😱", "إلحقوا… {w} دفع {a} في «{t}» 💸"],
+  othersPay: ["{w} حوّل {a} لـ {l} 💰 هاو هاو!", "تحويل! {w} ← {l} بـ {a} 🪙"],
+  othersMany: ["حصلت حاجات كتير: {d} مصاريف بـ {a} و{p} تحويل 👀"],
+  summary: ["من آخر مرة: {d} مصاريف بـ {a} و{p} تحويل 👀", "وإنت غايب: {d} مصاريف ({a}) و{p} تحويل 📋"],
+  back: ["رجعت! 🐶 وحشتوني", "كنت مستخبي بس شايف كل حاجة 👀"],
+  ramadan: ["رمضان كريم 🌙 الفطار النهارده على مين؟"], fitr: ["كل سنة وإنتو طيبين 🎉 العيدية فين؟"], adha: ["عيد أضحى مبارك 🐑 أنا مش هاكل الخروف… يمكن"],
+  xmas: ["سنة جديدة سعيدة 🎄 نبدأها من غير ديون؟"], winter: ["الدنيا برد 🧣 متنسوش فاتورة الغاز"], summer: ["حر يا جدعان 😎 التكييف بيعدّ فلوس"],
   tired: ["هه… هه… استنى يا {w}… نَفَسي 😮‍💨", "{w} إنت سريع كده ليه… هه هه… المرة الجاية 😮‍💨"],
   beast: ["مفيش مهرب يا {w}… أنا ما بتعبش 🔥", "{w}! أنا أسرع من الإنستاباي نفسه 🔥🐕"],
   weekUp: ["الصرف زاد {p}٪ الأسبوع ده… 😵", "{p}٪ زيادة؟! هعمل نفسي مشفتش"],
@@ -92,6 +114,8 @@ const EVIL = {
   opUp: ["الصرف زاد… وأنا مبسوط 😈 ديون أكتر = مطاردات أكتر", "كمّلوا صرف… أنا مستنيكم 😈"],
   opDown: ["وفّرتوا… متتعودوش 😒", "أسبوع نضيف… مشكوك فيه 🧐😈"],
   opSame: ["مراقبكم كلكم… واحد واحد 😈"],
+  othersBig: ["{w} صرف {a} على «{t}»… سجّلته في الدفتر الأسود 😈"], othersPay: ["{w} حوّل لـ {l}… نجا المرة دي 😏"],
+  summary: ["وإنت غايب… {d} مصاريف ({a}) و{p} تحويل. أنا كنت صاحي 😈"], back: ["رجعت… ومانسيتش حاجة 😈"],
 };
 const L = k => (cfg.mood === "evil" && EVIL[k]) ? EVIL[k] : LINES[k];
 const pick = a => a[Math.floor(Math.random() * a.length)];
@@ -136,12 +160,16 @@ const SVG = `<svg viewBox="0 0 120 120" aria-hidden="true">
   <g class="acc fez"><path d="M46 23 l3 -14 h22 l3 14z" fill="#b91c1c"/><path d="M60 9 q8 2 8 12" fill="none" stroke="#111" stroke-width="1.6"/><circle cx="68" cy="22" r="2" fill="#111"/></g>
   <g class="acc cap"><path d="M34 30 q26 -26 52 0z" fill="#2563eb"/><path d="M30 30 h34 q-4 5 -34 3z" fill="#1d4ed8"/><circle cx="60" cy="10" r="2.5" fill="#1d4ed8"/></g>
   <g class="acc crown"><path d="M42 22 l3 -14 l8 8 l7 -12 l7 12 l8 -8 l3 14z" fill="#fbbf24" stroke="#b45309" stroke-width="1.5"/><circle cx="60" cy="16" r="2" fill="#dc2626"/></g>
+  <g class="acc santa"><path d="M34 27 q26 -32 52 -2z" fill="#dc2626"/><path d="M82 20 q12 -6 14 8" stroke="#dc2626" stroke-width="5" fill="none" stroke-linecap="round"/><circle cx="96" cy="30" r="4.5" fill="#fff"/><rect x="32" y="22" width="56" height="8" rx="4" fill="#fff"/></g>
+  <g class="acc party"><path d="M49 22 l11 -24 l11 24z" fill="#8b5cf6"/><path d="M52 15 l14 -5 M56 7 l8 -3" stroke="#fde047" stroke-width="2.5"/><circle cx="60" cy="-2" r="3.5" fill="#fde047"/></g>
+  <g class="acc shades"><rect x="38" y="37" width="19" height="12" rx="5" fill="#111"/><rect x="63" y="37" width="19" height="12" rx="5" fill="#111"/><path d="M57 41 h6 M38 41 l-7 -3 M82 41 l7 -3" stroke="#111" stroke-width="2.4"/><path d="M42 40 h6 M67 40 h6" stroke="#fff" stroke-width="1.3" opacity=".55"/></g>
   <g class="acc glasses"><circle cx="48" cy="44" r="8" fill="rgba(255,255,255,.25)" stroke="#111" stroke-width="2.4"/><circle cx="72" cy="44" r="8" fill="rgba(255,255,255,.25)" stroke="#111" stroke-width="2.4"/><path d="M56 44 h8 M40 42 l-8 -3 M80 42 l8 -3" stroke="#111" stroke-width="2.4"/></g></g>
  <path d="M38 70 q22 10 44 0" class="collar" fill="none" stroke-width="5" stroke-linecap="round"/>
  <g class="chain"><circle cx="42" cy="72" r="2.6"/><circle cx="48" cy="74.6" r="2.6"/><circle cx="54" cy="76" r="2.6"/><circle cx="66" cy="76" r="2.6"/><circle cx="72" cy="74.6" r="2.6"/><circle cx="78" cy="72" r="2.6"/></g>
  <g class="spikes"><path d="M42 72 l2 -6 l3 6z M52 75 l2 -6 l3 6z M63 75 l2 -6 l3 6z M73 72 l2 -6 l3 6z"/></g>
  <circle cx="60" cy="77" r="6" class="coin"/><text x="60" y="80" class="coin-t">ج</text>
  <g class="acc scarf"><path d="M36 68 q24 14 48 0 l2 7 q-26 14 -52 0z" fill="#dc2626"/><path d="M70 76 l6 16 l7 -3 l-6 -15z" fill="#b91c1c"/><path d="M40 72 l-1 5 M50 76 v5 M60 78 v5" stroke="#fff" stroke-width="1.5"/></g>
+ <g class="acc lantern"><path d="M100 64 v-5" stroke="#92400e" stroke-width="1.6"/><path d="M94 64 h12 l-2 16 h-8z" fill="#f59e0b" stroke="#92400e" stroke-width="1.2"/><rect x="97" y="67" width="6" height="10" rx="1" fill="#fde68a"/><path d="M96 80 h8 l-4 5z" fill="#92400e"/><path d="M94 64 l6 -4 l6 4" fill="#b45309"/></g>
  <g class="acc bow"><path d="M60 73 l-12 -7 v14z M60 73 l12 -7 v14z" fill="#7c3aed"/><circle cx="60" cy="73" r="3" fill="#5b21b6"/></g>
  <g class="zz"><text x="92" y="22">z</text><text x="100" y="12">z</text></g>
  <text class="held" x="60" y="70">🦴</text>
@@ -201,7 +229,7 @@ const CSS = `
 .dogv[data-evil] .fang{display:inline;fill:#fff;stroke:#2b1a10;stroke-width:.6}.dogv[data-evil] .blush{display:none}
 .dogv[data-evil][data-face=n] .brows-evil,.dogv[data-evil][data-face=h] .brows-evil{display:inline}.dogv[data-evil] .brows-evil *{stroke:#2b1a10}
 .dogv[data-evil] .eyes.n circle:not(.gl){filter:drop-shadow(0 0 2px #ef4444)}
-.dogv[data-acc=fez] .acc.fez,.dogv[data-acc=cap] .acc.cap,.dogv[data-acc=crown] .acc.crown,.dogv[data-acc=glasses] .acc.glasses,.dogv[data-acc=scarf] .acc.scarf,.dogv[data-acc=bow] .acc.bow{display:inline}
+.dogv[data-acc=santa] .acc.santa,.dogv[data-acc=party] .acc.party,.dogv[data-acc=shades] .acc.shades,.dogv[data-acc=lantern] .acc.lantern,.dogv[data-acc=fez] .acc.fez,.dogv[data-acc=cap] .acc.cap,.dogv[data-acc=crown] .acc.crown,.dogv[data-acc=glasses] .acc.glasses,.dogv[data-acc=scarf] .acc.scarf,.dogv[data-acc=bow] .acc.bow{display:inline}
 .dogv[data-acc=scarf] .coin,.dogv[data-acc=scarf] .coin-t,.dogv[data-acc=bow] .coin,.dogv[data-acc=bow] .coin-t{display:none}
 .dogv .body{transform-origin:60px 100px;transition:transform .5s}
 .dogv[data-size=fat] .body{transform:scaleX(1.22)}.dogv[data-size=thin] .body{transform:scaleX(.8)}
@@ -274,25 +302,79 @@ const CSS = `
 [data-run=beast] .rd .r-dust{display:inline;font-size:20px;animation:dogDust .25s linear infinite}[data-run=beast] .ch-gap{animation:chBeast var(--dur,4.2s) ease-out forwards}
 [data-run=beast] .rd .lg{animation-duration:.14s}[data-run=beast] .ch-d{animation-duration:.14s}[data-run=beast] .rd .eye{filter:drop-shadow(0 0 3px #ef4444)}
 @keyframes chBeast{from{width:60px}to{width:2px}}@keyframes dogDust{from{opacity:1;transform:translateX(0)}to{opacity:0;transform:translateX(14px)}}
+#dog{touch-action:none}#dog.dragging{transition:none!important;cursor:grabbing;scale:1.12}
+#dogPaw{position:fixed;z-index:30;right:0;bottom:calc(var(--tab,0px) + 96px + env(safe-area-inset-bottom,0px));width:38px;height:46px;border:1px solid var(--line,#e2e8f0);border-right:0;border-radius:14px 0 0 14px;background:var(--surface,#fff);font-size:20px;cursor:pointer;opacity:.85;box-shadow:0 4px 12px -6px rgba(0,0,0,.3);padding:0}
+.dog-kb #dog,.dog-kb #dogBone,.dog-kb #dogSay,.dog-kb #dogPaw{display:none!important}
 @media (prefers-reduced-motion:reduce){.dogv *,#dog{animation:none!important}.dog-coin,.dog-chase,.dog-fly{display:none}}`;
 
-let el, say, bone, sayT, chatT, base = { face: "n", size: "" }, getStats = () => ({}), busy = false;
+let paw, el, say, bone, sayT, chatT, base = { face: "n", size: "" }, getStats = () => ({}), busy = false;
 
 function look(node) { node.dataset.dogc = cfg.color; if (cfg.mood === "evil") node.dataset.evil = "1"; else delete node.dataset.evil;
-  ["acc", "tail", "ears", "scar", "teeth", "collar", "build", "run"].forEach(k => { node.dataset[k] = cfg[k]; }); }
+  ["tail", "ears", "scar", "teeth", "collar", "build", "run"].forEach(k => { node.dataset[k] = cfg[k]; }); node.dataset.acc = curAcc(); }
 function ensureCss() { if (!document.getElementById("dogCss")) { const st = document.createElement("style"); st.id = "dogCss"; st.textContent = CSS; document.head.appendChild(st); } }
 function ensure() {
   ensureCss(); if (el) return;
   el = document.createElement("div"); el.id = "dog"; el.className = "dogv"; el.setAttribute("role", "button"); el.setAttribute("aria-label", "كلب السكن"); el.innerHTML = SVG + `<span id="dogLv" hidden></span>`;
   say = document.createElement("div"); say.id = "dogSay"; say.setAttribute("aria-live", "polite");
   document.body.append(el, say);
-  el.addEventListener("click", onClick);
+  el.addEventListener("click", onClick); bindDrag(); applyPos();
 }
-function remove() { [el, say, bone].forEach(x => x?.remove()); el = say = bone = null; clearInterval(chatT); chatT = null; }
+/* ---------- السحب والإخفاء ---------- */
+const POS = "sakan-dog-pos", HID = "sakan-dog-hidden";
+const getPos = () => { try { return JSON.parse(localStorage.getItem(POS) || "null"); } catch (_) { return null; } };
+const isHidden = () => { try { return localStorage.getItem(HID) === "1"; } catch (_) { return false; } };
+function applyPos() {
+  if (!el) return; const p = getPos();
+  if (!p) { el.style.left = el.style.right = el.style.top = el.style.bottom = ""; }
+  else { const w = el.offsetWidth || 78, y = Math.max(60, Math.min(innerHeight - w - 70, p.y * innerHeight)); el.style.top = y + "px"; el.style.bottom = "auto";
+    if (p.side === "l") { el.style.left = "8px"; el.style.right = "auto"; } else { el.style.right = "8px"; el.style.left = "auto"; } }
+  placeBone();
+}
+function placeBone() {
+  if (!bone || !el) return; const p = getPos();
+  if (!p) { bone.style.left = bone.style.right = bone.style.top = bone.style.bottom = ""; return; }
+  const r = el.getBoundingClientRect(); bone.style.top = (r.bottom - 44) + "px"; bone.style.bottom = "auto";
+  if (p.side === "l") { bone.style.left = (r.right + 2) + "px"; bone.style.right = "auto"; } else { bone.style.right = (innerWidth - r.left + 2) + "px"; bone.style.left = "auto"; }
+}
+function placeSay() {
+  if (!say || !el) return; const p = getPos();
+  if (!p || say.classList.contains("up")) { say.style.left = say.style.right = say.style.top = say.style.bottom = ""; return; }
+  const r = el.getBoundingClientRect(); say.style.bottom = (innerHeight - r.top + 6) + "px"; say.style.top = "auto";
+  if (p.side === "l") { say.style.left = "10px"; say.style.right = "auto"; } else { say.style.right = "10px"; say.style.left = "auto"; }
+}
+let drag = null, suppress = false, lpT, bound = false;
+function bindDrag() {
+  el.addEventListener("pointerdown", e => { if (busy) return; drag = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId };
+    clearTimeout(lpT); lpT = setTimeout(() => { if (drag && !drag.moved) { drag = null; suppress = true; hide(); } }, 650); });
+  if (bound) return; bound = true;
+  addEventListener("pointermove", e => {
+    if (!drag || !el || e.pointerId !== drag.id) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 8) return;
+    if (!drag.moved) { drag.moved = true; clearTimeout(lpT); el.classList.add("dragging"); say.classList.remove("on"); if (bone) bone.style.visibility = "hidden"; }
+    const w = el.offsetWidth; el.style.left = (e.clientX - w / 2) + "px"; el.style.top = (e.clientY - w / 2) + "px"; el.style.right = "auto"; el.style.bottom = "auto";
+  });
+  const end = () => { clearTimeout(lpT); if (!drag || !el) return; const m = drag.moved; drag = null; if (!m) return; suppress = true;
+    el.classList.remove("dragging"); const r = el.getBoundingClientRect(), side = (r.left + r.width / 2) < innerWidth / 2 ? "l" : "r";
+    try { localStorage.setItem(POS, JSON.stringify({ side, y: r.top / innerHeight })); } catch (_) {}
+    applyPos(); if (bone) bone.style.visibility = ""; anim("jump"); setTimeout(() => { suppress = false; }, 50); };
+  addEventListener("pointerup", end); addEventListener("pointercancel", end); addEventListener("resize", applyPos);
+  addEventListener("focusin", e => { if (e.target.matches?.("input:not([type=checkbox]):not([type=radio]):not([type=button]),textarea,select")) document.body.classList.add("dog-kb"); });
+  addEventListener("focusout", () => setTimeout(() => { if (!document.activeElement?.matches?.("input,textarea,select")) document.body.classList.remove("dog-kb"); }, 60));
+}
+function hide() { try { localStorage.setItem(HID, "1"); } catch (_) {} syncHidden(); }
+function unhide() { try { localStorage.removeItem(HID); } catch (_) {} syncHidden(); }
+function syncHidden() {
+  if (!el) return; const h = isHidden(); el.hidden = h; if (bone) bone.hidden = h;
+  if (h) { say.classList.remove("on");
+    if (!paw) { paw = document.createElement("button"); paw.id = "dogPaw"; paw.type = "button"; paw.textContent = "🐾"; paw.setAttribute("aria-label", "رجّع الكلب");
+      paw.onclick = () => { unhide(); anim("jump"); speak(pick(L("back")), {}, "h", 3000); }; document.body.appendChild(paw); } }
+  else if (paw) { paw.remove(); paw = null; }
+}
+function remove() { [el, say, bone, paw].forEach(x => x?.remove()); el = say = bone = paw = null; clearInterval(chatT); chatT = null; }
 function face(f) { if (el) el.dataset.face = f; }
 function anim(c) { if (!el) return; el.classList.remove(c); void el.offsetWidth; el.classList.add(c); setTimeout(() => el?.classList.remove(c), 600); }
 function speak(line, v, f, ms = 4200) {
-  if (!el) return; clearTimeout(sayT);
+  if (!el || el.hidden) return; clearTimeout(sayT); placeSay();
   say.innerHTML = `<b>${esc(cfg.name)}:</b> ${esc(fill(line, v))}`; say.classList.add("on"); if (f) face(f);
   sayT = setTimeout(() => { say?.classList.remove("on"); face(base.face); }, ms);
 }
@@ -340,6 +422,7 @@ function syncLevel(announce) {
 function syncBone() {
   if (cfg.game && !bone) { bone = document.createElement("button"); bone.id = "dogBone"; bone.type = "button"; bone.textContent = "🦴"; bone.setAttribute("aria-label", "ارمي العضمة للكلب"); bone.addEventListener("click", fetchBone); document.body.appendChild(bone); }
   else if (!cfg.game && bone) { bone.remove(); bone = null; }
+  placeBone();
 }
 
 /* ---------- لعبة العضمة ---------- */
@@ -376,6 +459,7 @@ export function chase(list) {
   return true;
 }
 function onClick() {
+  if (suppress) { suppress = false; return; }
   if (busy) return; const s = stats(), ds = (s.debtors || []).filter(d => d.amount >= 1);
   if (ds.length && Math.random() < .4) { const list = (cfg.group && ds.length > 1 ? ds.slice(0, 3) : ds.slice(0, 1)).map(d => ({ ...d, amountText: s.fmt ? s.fmt(d.amount) : d.amount })); if (chase(list)) return; }
   anim("jump"); woof();
@@ -389,10 +473,13 @@ export function init(statsFn) {
 }
 export function refresh(first) {
   if (!cfg.on) return remove();
-  const isNew = !el; ensure(); look(el); const line = mood(); syncLevel(first); syncBone();
+  const isNew = !el; ensure(); look(el); const line = mood(); syncLevel(first); syncBone(); syncHidden();
   if (isNew && first && cfg.talk >= 1) {
     const h = new Date().getHours(); let g = line;
-    if (cfg.clock && !(h >= 1 && h < 6) && !line) { if (h >= 5 && h < 12) g = [pick(L("morning")), {}]; else if (h >= 18) g = [pick(L("evening")), {}]; }
+    const oc = cfg.season ? occasion() : null, ok = oc ? "sakan-dog-occ-" + oc.k + new Date().getFullYear() : null;
+    let seen = true; try { seen = !ok || localStorage.getItem(ok) === "1"; if (ok) localStorage.setItem(ok, "1"); } catch (_) {}
+    if (!seen && L(oc.k)) g = [pick(L(oc.k)), {}];
+    if (cfg.clock && !(h >= 1 && h < 6) && !g) { if (h >= 5 && h < 12) g = [pick(L("morning")), {}]; else if (h >= 18) g = [pick(L("evening")), {}]; }
     if (g) setTimeout(() => speak(g[0], g[1], null, 5000), 1500);
   }
   clearInterval(chatT); chatT = null;
@@ -405,6 +492,24 @@ export function onExpense(e, s = {}) {
   else if (a >= (s.bigAt || 500)) { anim("shake"); woof(); speak(pick(L("big")), v, "s", 5000); }
   else if (a > 0 && a <= (s.smallAt || 20)) { anim("jump"); speak(pick(L("small")), v, "h"); }
   else speak(pick(L("normal")), v, "n", 3000);
+}
+let lastOther = 0, pend = [], othersT;
+export function onOthers(evs, s = {}) {
+  if (!cfg.on || !el || !cfg.others || cfg.talk < 1 || !evs?.length) return;
+  pend.push(...evs); flushOthers(s);
+}
+function flushOthers(s) {
+  const now = Date.now(), wait = 60000 - (now - lastOther);
+  if (busy || (!s.force && (wait > 0 || say?.classList.contains("on")))) { clearTimeout(othersT); othersT = setTimeout(() => flushOthers(s), Math.max(3000, wait)); return; }
+  const ev = pend.splice(0); if (!ev.length) return; lastOther = now; const f = s.fmt || (x => x);
+  const pays = ev.filter(e => e.kind === "pay"), exps = ev.filter(e => e.kind === "exp");
+  if (ev.length > 2) return speak(pick(L("othersMany")), { d: exps.length, a: f(exps.reduce((a, e) => a + e.amount, 0)), p: pays.length }, "n", 5000);
+  if (pays.length) { const p = pays[0]; coins(8); return speak(pick(L("othersPay")), { w: p.from, l: p.to, a: f(p.amount) }, "h", 4500); }
+  const e = exps[0]; anim("shake"); speak(pick(L("othersBig")), { w: e.who, a: f(e.amount), t: e.title }, "s", 4500);
+}
+export function onSummary(x, s = {}) {
+  if (!cfg.on || !cfg.others || cfg.talk < 1 || !(x.n || x.p)) return; const f = s.fmt || (v => v); lastOther = Date.now();
+  setTimeout(() => speak(pick(L("summary")), { d: x.n, a: f(x.total), p: x.p }, "n", 6000), 3800);
 }
 export function onPaid() {
   if (!cfg.on || !el) return;
@@ -432,12 +537,14 @@ export function test() { if (!el) return; woof(); coins(8); anim("jump"); speak(
 export function setOpt(id) {
   const [k, v] = String(id).split(":");
   if (k === "preset") { const P = v === "fierce" ? FIERCE : Object.fromEntries(["mood", "color", "acc", ...PARTS.map(p => p[0])].map(x => [x, DEF[x]])); Object.entries(P).forEach(([a, b]) => { cfg[a] = b; }); return; }
+  if (k === "pos") { if (v === "reset") { try { localStorage.removeItem(POS); } catch (_) {} applyPos(); } else if (v === "hide") hide(); else unhide(); return; }
   if (!(k in DEF)) return; cfg[k] = v === undefined ? !cfg[k] : v; }
 export function settingsHtml() {
   ensureCss(); const s = stats(), l = levelOf(s.bones || 0);
   const b = (id, t, on, extra = "") => `<button type="button" class="btn sm ${on ? "primary" : ""}" data-act="dogSet" data-id="${id}" ${extra}>${t}</button>`;
   const tg = (k, t, sub) => `<label class="toggle"><span class="grow">${t}${sub ? `<span class="tiny" style="display:block">${sub}</span>` : ""}</span><span class="switch"><input type="checkbox" data-act="dogSet" data-id="${k}" ${cfg[k] ? "checked" : ""}><span></span></span></label>`;
-  const da = ["acc", ...PARTS.map(p => p[0])].map(k => `data-${k}="${cfg[k]}"`).join(" ");
+  const da = PARTS.map(p => p[0]).map(k => `data-${k}="${cfg[k]}"`).join(" ") + ` data-acc="${curAcc()}"`;
+  const oc = cfg.season ? occasion() : null;
   const prev = `<div class="dogv dog-prev" data-face="n" data-dogc="${cfg.color}" ${da} ${cfg.mood === "evil" ? 'data-evil="1"' : ""} ${cfg.level ? `data-lv="${l.lv}"` : ""}>${SVG}</div>`;
   return `<div class="np-list">
    ${prev}
@@ -446,7 +553,8 @@ export function settingsHtml() {
    <div class="toggle"><span class="grow">اللون</span><div class="actions">${COLORS.map(([k, t, c]) => `<button type="button" class="dog-sw ${cfg.color === k ? "on" : ""}" data-act="dogSet" data-id="color:${k}" title="${t}" aria-label="${t}" style="background:${k === "spot" ? `radial-gradient(circle at 30% 35%,#222 18%,transparent 20%),radial-gradient(circle at 70% 65%,#222 14%,transparent 16%),${c}` : c}"></button>`).join("")}</div></div>
    <div class="actions" style="justify-content:center">${b("preset:fierce", "🔥 شرس جدًا", false)}${b("preset:cute", "🐶 كيوت", false)}</div>
    ${PARTS.map(([k, t, opts]) => `<div class="toggle"><span class="grow">${t}</span><div class="actions">${opts.map(([v, n]) => b(k + ":" + v, n, cfg[k] === v)).join("")}</div></div>`).join("")}
-   <div class="toggle"><span class="grow">الإكسسوار</span><div class="actions">${ACCS.map(([k, t]) => b("acc:" + k, t, cfg.acc === k)).join("")}</div></div>
+   <div class="toggle"><span class="grow">الإكسسوار${oc ? `<span class="tiny" style="display:block">دلوقتي لابس لبس ${oc.t} — اقفل «لبس المناسبات» عشان يلبس اختيارك</span>` : ""}</span><div class="actions">${ACCS.map(([k, t]) => b("acc:" + k, t, cfg.acc === k)).join("")}</div></div>
+   <div class="toggle"><span class="grow">المكان<span class="tiny" style="display:block">اسحبه لأي مكان · ضغطة طويلة عليه تخفيه</span></span><div class="actions">${b("pos:reset", "رجّعه مكانه", false)}${isHidden() ? b("pos:show", "إظهار", true) : b("pos:hide", "اخفيه", false)}</div></div>
    ${tg("sound", "صوت (نباح خفيف)")}
    <div class="toggle"><span class="grow">مستوى الرغي</span><div class="actions">${TALK.map((t, i) => b("talk:" + i, t, cfg.talk === i)).join("")}</div></div>
    <div class="toggle"><span class="grow">الاسم</span><div class="actions"><input id="dogName" value="${esc(cfg.name)}" maxlength="20" style="width:120px"><button type="button" class="btn sm" data-act="dogName">حفظ</button></div></div>
