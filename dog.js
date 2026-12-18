@@ -379,16 +379,14 @@ function speak(line, v, f, ms = 4200) {
   sayT = setTimeout(() => { say?.classList.remove("on"); face(base.face); }, ms);
 }
 
-let ac;
+/* الصوت: نباح وزمجرة حقيقيين (sounds/ — المصادر في sounds/CREDITS.txt) */
+const SND = {}; let lastGrowl = 0;
+function snd(n) { if (!SND[n]) { const a = new Audio(new URL(`sounds/${n}.mp3`, import.meta.url).href); a.preload = "auto"; SND[n] = a; } return SND[n]; }
+function play(n, rate = 1, vol = .8) { try { const a = snd(n).cloneNode(); a.volume = vol; a.playbackRate = rate; a.preservesPitch = false; a.play().catch(() => {}); } catch (_) {} }
 function woof() {
   if (!cfg.sound) return;
-  try {
-    ac = ac || new (window.AudioContext || window.webkitAudioContext)(); const t = ac.currentTime, ev = cfg.mood === "evil";
-    [0, .17].forEach((d, i) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = "sawtooth";
-      o.frequency.setValueAtTime((i ? 300 : 340) * (ev ? .6 : 1), t + d); o.frequency.exponentialRampToValueAtTime(ev ? 80 : 150, t + d + .12);
-      g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(.18, t + d + .02); g.gain.exponentialRampToValueAtTime(0.0001, t + d + .14);
-      o.connect(g).connect(ac.destination); o.start(t + d); o.stop(t + d + .16); });
-  } catch (_) {}
+  if (cfg.mood === "evil") { if (Date.now() - lastGrowl > 2500) { lastGrowl = Date.now(); play("growl", 1, .9); } else play("bark", .72, .9); }
+  else play("bark", .95 + Math.random() * .15);
 }
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 function coins(n = 14) {
@@ -555,7 +553,7 @@ export function settingsHtml() {
    ${PARTS.map(([k, t, opts]) => `<div class="toggle"><span class="grow">${t}</span><div class="actions">${opts.map(([v, n]) => b(k + ":" + v, n, cfg[k] === v)).join("")}</div></div>`).join("")}
    <div class="toggle"><span class="grow">الإكسسوار${oc ? `<span class="tiny" style="display:block">دلوقتي لابس لبس ${oc.t} — اقفل «لبس المناسبات» عشان يلبس اختيارك</span>` : ""}</span><div class="actions">${ACCS.map(([k, t]) => b("acc:" + k, t, cfg.acc === k)).join("")}</div></div>
    <div class="toggle"><span class="grow">المكان<span class="tiny" style="display:block">اسحبه لأي مكان · ضغطة طويلة عليه تخفيه</span></span><div class="actions">${b("pos:reset", "رجّعه مكانه", false)}${isHidden() ? b("pos:show", "إظهار", true) : b("pos:hide", "اخفيه", false)}</div></div>
-   ${tg("sound", "صوت (نباح خفيف)")}
+   ${tg("sound", "صوت نباح حقيقي", "الطيب بينبح · الشرير بيزمجر")}
    <div class="toggle"><span class="grow">مستوى الرغي</span><div class="actions">${TALK.map((t, i) => b("talk:" + i, t, cfg.talk === i)).join("")}</div></div>
    <div class="toggle"><span class="grow">الاسم</span><div class="actions"><input id="dogName" value="${esc(cfg.name)}" maxlength="20" style="width:120px"><button type="button" class="btn sm" data-act="dogName">حفظ</button></div></div>
    ${FEATS.map(([k, t, sub]) => tg(k, t, sub)).join("")}
